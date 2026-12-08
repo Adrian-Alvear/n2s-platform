@@ -7,7 +7,7 @@ import { Environment, Lightformer } from "@react-three/drei";
 import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode } from "postprocessing";
 import { prefersReducedMotion } from "@/lib/motion";
-import { Shards } from "./Shards";
+import { Shards, prepareShards } from "./Shards";
 import { Backdrop } from "./Backdrop";
 import { FilmCamera } from "./FilmCamera";
 import { film } from "./film";
@@ -78,12 +78,43 @@ function DevSnapshot() {
  *    state), and that was most of the freeze. Then wait on a GPU fence,
  *    polled without blocking, so the main thread never waits for it.
  *
+ * The post-processing passes (bloom, finish) get the same treatment: their
+ * materials are collected from the composer and compiled for both on-screen
+ * and offscreen use, then drawn once.
+ *
  * The canvas stays still (frameloop "never") until this is done: the intro
  * starts a moment later instead of stuttering.
  */
 const COMPOSER_SAMPLES = 4;
 
-function ShaderWarmup({ onReady }: { onReady: () => void }) {
+type Composer = { passes: unknown[] };
+
+/** Every material the composer's passes own, nested effects included. */
+function passMaterials(passes: unknown[]): THREE.Material[] {
+  const found = new Set<THREE.Material>();
+  const seen = new Set<object>();
+  const visit = (o: unknown, depth: number) => {
+    if (!o || typeof o !== "object" || seen.has(o) || depth > 5) return;
+    seen.add(o);
+    const r = o as Record<string, unknown>;
+    if (r.isMaterial) return void found.add(o as THREE.Material);
+    if (r.isTexture || r.isRenderTarget || r.isCamera || r.isBufferGeometry) return;
+    // A pass's fullscreen quad: only its material matters (never walk into
+    // the film's scene, which the render pass also holds).
+    if (r.isObject3D) return visit(r.material, depth + 1);
+    for (const v of Object.values(r)) visit(v, depth + 1);
+  };
+  for (const p of passes) visit(p, 0);
+  return [...found];
+}
+
+function ShaderWarmup({
+  onReady,
+  composer,
+}: {
+  onReady: () => void;
+  composer: { current: Composer | null };
+}) {
   const { gl, scene, camera } = useThree();
   useEffect(() => {
     let done = false;
@@ -108,6 +139,30 @@ function ShaderWarmup({ onReady }: { onReady: () => void }) {
       }
     };
     const compile = () => intoTarget(() => gl.compileAsync(scene, camera));
+
+    // The composer's materials, on fullscreen quads in a scene of their own.
+    const post = new THREE.Scene();
+    const quad = new THREE.PlaneGeometry(2, 2);
+    const postTarget = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const compilePost = async () => {
+      const materials = passMaterials(composer.current?.passes ?? []);
+      for (const m of materials) {
+        const q = new THREE.Mesh(quad, m);
+        q.frustumCulled = false;
+        post.add(q);
+      }
+      if (!materials.length) return;
+      // On screen (the last pass) and offscreen (every other) are different
+      // programs; compile both, in parallel.
+      await Promise.all([gl.compileAsync(post, camera), intoTarget(() => gl.compileAsync(post, camera))]);
+      const previous = gl.getRenderTarget();
+      try {
+        gl.setRenderTarget(postTarget);
+        gl.render(post, camera);
+      } finally {
+        gl.setRenderTarget(previous);
+      }
+    };
 
     // Draw every mesh once, including the ones the film keeps hidden for now.
     const drawOnce = () => {
@@ -152,17 +207,25 @@ function ShaderWarmup({ onReady }: { onReady: () => void }) {
       .then(compile)
       .then(compile)
       .then(drawOnce)
+      .then(compilePost)
       .then(waitForGpu)
       // Any failure: fall through, and the first frame compiles as it always did.
       .catch(finish)
-      .finally(() => window.setTimeout(() => target.dispose(), 0));
+      .finally(() =>
+        window.setTimeout(() => {
+          target.dispose();
+          postTarget.dispose();
+          quad.dispose();
+          post.clear();
+        }, 0),
+      );
     // Never hold the film back for long, whatever the driver does.
     const failsafe = window.setTimeout(finish, 5000);
     return () => {
       window.clearTimeout(failsafe);
       window.clearTimeout(poll);
     };
-  }, [gl, scene, camera, onReady]);
+  }, [gl, scene, camera, onReady, composer]);
   return null;
 }
 
@@ -170,7 +233,16 @@ export function FilmCanvas() {
   const [reduced, setReduced] = useState<boolean | null>(null);
   const [warm, setWarm] = useState(false);
   const onWarm = useCallback(() => setWarm(true), []);
-  useEffect(() => setReduced(prefersReducedMotion()), []);
+  const composer = useRef<Composer | null>(null);
+  useEffect(() => {
+    // The scene's heavy setup in a task of its own, then mount the scene in
+    // the next one: two shorter tasks instead of one long one.
+    const id = window.setTimeout(() => {
+      prepareShards();
+      setReduced(prefersReducedMotion());
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
   if (reduced === null) return null;
 
   return (
@@ -212,14 +284,14 @@ export function FilmCanvas() {
         {/* Film finish: highlights roll off (AgX) instead of clipping,
             glints bloom softly, a whisper of grain stops banding in the
             gradients, and a light vignette holds the eye in frame. */}
-        <EffectComposer multisampling={COMPOSER_SAMPLES}>
+        <EffectComposer ref={composer as never} multisampling={COMPOSER_SAMPLES}>
           <Bloom intensity={0.45} luminanceThreshold={0.9} luminanceSmoothing={0.15} mipmapBlur />
           <ToneMapping mode={ToneMappingMode.AGX} />
           <Vignette offset={0.28} darkness={0.7} />
           <Noise opacity={0.028} blendFunction={BlendFunction.SOFT_LIGHT} />
         </EffectComposer>
         {process.env.NODE_ENV !== "production" && <DevSnapshot />}
-        {!warm && <ShaderWarmup onReady={onWarm} />}
+        {!warm && <ShaderWarmup onReady={onWarm} composer={composer} />}
       </Canvas>
     </CatchErrors>
   );

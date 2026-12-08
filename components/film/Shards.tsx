@@ -110,11 +110,25 @@ function buildTiles(markGeom: THREE.BufferGeometry): Tile[] {
   return tiles;
 }
 
+let prepared: { mark: THREE.BufferGeometry; tiles: Tile[] } | null = null;
+
+/**
+ * Build the mark and the tiles' targets (the scene's one heavy setup step,
+ * ~200 ms on a slow phone). Cached, so FilmCanvas can run it in an idle task
+ * of its own before the scene mounts instead of inside the mount.
+ */
+export function prepareShards() {
+  if (!prepared) {
+    const mark = markGeometry(RADIUS);
+    prepared = { mark, tiles: buildTiles(mark) };
+  }
+  return prepared;
+}
+
 export function Shards({ reducedMotion }: { reducedMotion: boolean }) {
   const mesh = useRef<THREE.InstancedMesh>(null!);
   const group = useRef<THREE.Group>(null!);
-  const mark = useMemo(() => markGeometry(RADIUS), []);
-  const tiles = useMemo(() => buildTiles(mark), [mark]);
+  const { mark, tiles } = useMemo(prepareShards, []);
   const solid = useRef<THREE.Mesh>(null!);
   const solidMat = useRef<THREE.Material | null>(null);
   // The loose shards' material, so their finish can follow the assembly.
