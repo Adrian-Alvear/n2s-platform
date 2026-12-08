@@ -1,14 +1,13 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { INSTRUMENT_SERIF_WOFF_BASE64 } from "./og-font";
 
 /**
  * Open Graph card in the site's look: the void, one warm hairline, the
- * display serif. Rendered at build time (every route using it is static), so
- * reading the font from disk is safe on Workers.
+ * display serif.
  *
  * Satori can't read WOFF2, hence the WOFF copy in assets/og/ (OFL, licence
- * alongside).
+ * alongside), embedded as base64 in og-font.ts: Workers have no filesystem,
+ * and OpenNext may run these handlers at request time.
  */
 export const OG_SIZE = { width: 1200, height: 630 };
 export const OG_CONTENT_TYPE = "image/png";
@@ -27,7 +26,7 @@ export async function ogImage({
   title: string;
   subtitle?: string;
 }) {
-  const serif = await readFile(join(process.cwd(), "assets/og/instrument-serif-latin-400-normal.woff"));
+  const serif = Uint8Array.from(atob(INSTRUMENT_SERIF_WOFF_BASE64), (c) => c.charCodeAt(0)).buffer;
 
   return new ImageResponse(
     (

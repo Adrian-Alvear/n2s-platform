@@ -17,11 +17,9 @@ export const metadata: Metadata = {
     description: "A software studio for problems that don't have a product yet.",
     locale: "en",
   },
-  twitter: {
-    card: "summary_large_image",
-    title: "N2S",
-    description: "A software studio for problems that don't have a product yet.",
-  },
+  // Card type only: title, description and image fall through from each
+  // page's Open Graph tags.
+  twitter: { card: "summary_large_image" },
 };
 
 export const viewport: Viewport = {
