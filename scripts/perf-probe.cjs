@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- a plain Node (CommonJS) script, run outside the app */
 /*
  * Frame-time probe for the public site (docs/perf.md).
  *

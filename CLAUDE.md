@@ -108,6 +108,11 @@ bundler and passes green while the deploy is broken.
   `rm -rf node_modules && npm ci`.
 - **Two nested `requestAnimationFrame`** before playing an entrance, or a single
   frame coalesces and the animation never runs. `lib/motion.ts` does this.
+- **New film materials must go through the shader warm-up** (`ShaderWarmup`
+  in `components/film/FilmCanvas.tsx`). Glass shaders compile synchronously
+  on first draw and froze the page for ~1 s, mid-scroll included. drei's
+  transmission material compiles twice. Measure with `scripts/perf-probe.cjs`
+  against a production build; numbers and method are in `docs/perf.md`.
 - Full list in BUILD-PROMPT §7. Read it before touching 3D or the build.
 
 ## Hard rules
