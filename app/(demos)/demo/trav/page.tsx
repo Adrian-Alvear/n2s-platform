@@ -1,14 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Inter } from "next/font/google";
 import { REF_VIDEO } from "@/lib/demos";
 
-const inter = Inter({
-  weight: ["300", "400", "500", "600", "700"],
-  subsets: ["latin"],
-  variable: "--font-inter-trav",
-});
 
 const NAV = ["Home", "Our Story", "FAQ", "Policies"];
 
@@ -71,8 +65,8 @@ export default function Trav() {
 
   return (
     <div
-      className={`${inter.variable} relative min-h-screen text-white`}
-      style={{ fontFamily: "var(--font-inter-trav), sans-serif" }}
+      className={`relative min-h-screen text-white`}
+      style={{ fontFamily: "var(--font-text), sans-serif" }}
     >
       {/* Background */}
       {/*

@@ -1,12 +1,6 @@
 import type { Metadata } from "next";
-import { Readex_Pro } from "next/font/google";
 import { REF_VIDEO } from "@/lib/demos";
 
-const readex = Readex_Pro({
-  weight: ["300", "400", "500", "600", "700"],
-  subsets: ["latin"],
-  variable: "--font-readex",
-});
 
 export const metadata: Metadata = { title: "securify — demo" };
 
@@ -14,8 +8,8 @@ export const metadata: Metadata = { title: "securify — demo" };
 export default function Securify() {
   return (
     <section
-      className={`${readex.variable} relative h-screen w-full overflow-hidden bg-black lowercase`}
-      style={{ fontFamily: "var(--font-readex), system-ui, sans-serif" }}
+      className={`relative h-screen w-full overflow-hidden bg-black lowercase`}
+      style={{ fontFamily: "var(--font-text), system-ui, sans-serif" }}
     >
       <video
         className="absolute inset-0 h-full w-full object-cover"

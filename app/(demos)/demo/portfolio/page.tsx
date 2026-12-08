@@ -1,15 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Inter } from "next/font/google";
 import { Menu, Play, X } from "lucide-react";
 import { REF_VIDEO } from "@/lib/demos";
 
-const inter = Inter({
-  weight: ["300", "400", "500", "600", "700", "800", "900"],
-  subsets: ["latin"],
-  variable: "--font-inter",
-});
 
 const LINKS = ["ABOUT", "PROCESS", "PROJECTS", "CATALOG", "D.O.T", "TALK"];
 
@@ -28,11 +22,10 @@ export default function Portfolio() {
 
   return (
     <div
-      className={`${inter.variable} relative h-screen w-full overflow-hidden bg-black text-white`}
-      style={{ fontFamily: "var(--font-inter), sans-serif" }}
+      className={`relative h-screen w-full overflow-hidden bg-black text-white`}
+      style={{ fontFamily: "var(--font-text), sans-serif" }}
     >
       {/* basis33 is not on Google Fonts; loaded from its own host. */}
-      {/* eslint-disable-next-line @next/next/no-page-custom-font */}
       <link
         href="https://db.onlinewebfonts.com/c/d08bafd725a4cfc309efb5a88e0b63a5?family=basis33"
         rel="stylesheet"

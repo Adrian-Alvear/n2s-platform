@@ -1,21 +1,6 @@
 import type { Metadata } from "next";
-import { Instrument_Serif, Inter, JetBrains_Mono } from "next/font/google";
+import { display, numeric, text } from "./fonts";
 import "./globals.css";
-
-/* Three roles, no more (docs/BUILD-PROMPT.md §5.3). */
-const display = Instrument_Serif({
-  weight: "400",
-  subsets: ["latin"],
-  variable: "--font-display",
-});
-const text = Inter({
-  subsets: ["latin"],
-  variable: "--font-text",
-});
-const numeric = JetBrains_Mono({
-  subsets: ["latin"],
-  variable: "--font-numeric",
-});
 
 export const metadata: Metadata = {
   title: "N2S",
