@@ -1,5 +1,6 @@
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { SITE_MOTION } from "@/lib/site";
 
 /**
  * The public face (docs/BUILD-PROMPT.md §2.1).
@@ -12,7 +13,12 @@ export default function SiteLayout({
   // behind (at -z-10). It must never get a background of its own, or the film
   // paints underneath it and disappears.
   return (
-    <div className="relative z-0 flex min-h-dvh flex-col">
+    // data-motion="off" (SITE_MOTION false, lib/site.ts) stops every
+    // animation and transition on the public site; see globals.css.
+    <div
+      data-motion={SITE_MOTION ? undefined : "off"}
+      className="relative z-0 flex min-h-dvh flex-col"
+    >
       <a href="#content" className="n2s-skip">
         Skip to content
       </a>

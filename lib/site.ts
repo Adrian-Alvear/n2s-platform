@@ -91,15 +91,25 @@ export const PRINCIPLES = [
  */
 /**
  * Which hero backdrop to use.
+ *   "static"    — no motion at all, the brand mark beside the headline. The
+ *                 default; see SITE_MOTION below.
  *   "film"      — the scroll film: glass tiles that assemble into one form as
- *                 you scroll, behind the whole page. The default.
+ *                 you scroll, behind the whole page.
  *   "particles" — a cloud that pours into a form for each service and parts
- *                 around the cursor. Ours; the default.
+ *                 around the cursor. Ours.
  *   "coded" — the generated field. A few KB, fully tunable, ours.
  *   "video" — HERO_VIDEO below. Reference footage; dev-only until owned.
  *   "none"  — CSS atmosphere alone.
  */
-export const HERO_MODE: "film" | "particles" | "coded" | "video" | "none" = "film";
+export const HERO_MODE: "static" | "film" | "particles" | "coded" | "video" | "none" = "static";
+
+/**
+ * "static" turns ALL motion off on the public site (Adrian, 2026-12-08: the
+ * film did not feel smooth on his machine). No WebGL, no Lenis, no entrances,
+ * no drifting atmosphere; native scroll; hover colour changes only. The film
+ * code stays in components/film: set HERO_MODE back to "film" to restore it.
+ */
+export const SITE_MOTION = HERO_MODE !== "static";
 
 export const HERO_VIDEO =
   process.env.NODE_ENV === "production"

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
+import { SITE_MOTION } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Not found",
@@ -11,7 +12,8 @@ export const metadata: Metadata = {
 /** The 404, in the site's own chrome so a wrong link still lands somewhere. */
 export default function NotFound() {
   return (
-    <div className="relative z-0 flex min-h-dvh flex-col">
+    // Same motion switch as the site layout, which this page sits outside.
+    <div data-motion={SITE_MOTION ? undefined : "off"} className="relative z-0 flex min-h-dvh flex-col">
       <SiteHeader />
       <main id="content" className="mx-auto w-full max-w-5xl flex-1 px-6 py-24">
         <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">404</p>

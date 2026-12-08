@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { prefersReducedMotion } from "@/lib/motion";
+import { SITE_MOTION } from "@/lib/site";
 
 /** Nothing stays hidden longer than this, whatever else goes wrong. */
 const FAILSAFE_MS = 1500;
@@ -35,7 +36,8 @@ export function Reveal({
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || prefersReducedMotion()) return;
+    // Static site (SITE_MOTION off): content stays as the server rendered it.
+    if (!el || !SITE_MOTION || prefersReducedMotion()) return;
 
     let done = false;
     const reveal = () => {

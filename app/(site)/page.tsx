@@ -6,12 +6,19 @@ import { WORK } from "@/lib/work-data";
 import { WorkCard } from "@/components/work/work-card";
 import { Reveal } from "@/components/reveal";
 import { GlassLink } from "@/components/glass-link";
-import { SiteBackdrop } from "@/components/site-backdrop";
-import { HeroVideo } from "@/components/site/hero-video";
-import { MorphBackdrop } from "@/components/site/morph/MorphBackdrop";
-import { HeroForms } from "@/components/site/morph/HeroForms";
-import { DevHud } from "@/components/site/morph/DevHud";
-import { FilmBackdrop } from "@/components/film/FilmBackdrop";
+import { HeroMark } from "@/components/site/hero-mark";
+
+// Every motion backdrop is a lazy chunk, fetched only when its mode renders
+// it: in "static" mode no three.js, @react-three/*, postprocessing or Lenis
+// reaches the browser.
+import {
+  DevHud,
+  FilmBackdrop,
+  HeroForms,
+  HeroVideo,
+  MorphBackdrop,
+  SiteBackdrop,
+} from "@/components/site/motion-backdrops";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
@@ -27,9 +34,10 @@ export default function Home() {
   const selected = featuredWork(WORK);
 
   return (
-    // The film is always dark, so the page takes the dark tokens in any OS
-    // scheme (see :root:has([data-scheme="dark"]) in globals.css).
-    <main data-scheme={HERO_MODE === "film" ? "dark" : undefined}>
+    // The film is always dark, and the static mode keeps its look, so the
+    // page takes the dark tokens in any OS scheme (see
+    // :root:has([data-scheme="dark"]) in globals.css).
+    <main data-scheme={HERO_MODE === "film" || HERO_MODE === "static" ? "dark" : undefined}>
       {HERO_MODE === "particles" && <DevHud />}
       {HERO_MODE === "film" && <FilmBackdrop />}
       {/* 1 — HERO */}
@@ -39,7 +47,7 @@ export default function Home() {
           column. The section itself must NOT be max-width constrained, or the
           video renders as a box in the middle of the page.
         */}
-        {HERO_MODE !== "film" && (
+        {HERO_MODE !== "film" && HERO_MODE !== "static" && (
         <div aria-hidden className="absolute inset-0 overflow-hidden">
           {HERO_MODE === "video" && (
             <HeroVideo src={HERO_VIDEO} poster={HERO_POSTER} />
@@ -63,6 +71,7 @@ export default function Home() {
         )}
 
       <div className="relative mx-auto flex min-h-[86vh] max-w-5xl flex-col justify-center px-6 py-20">
+        {HERO_MODE === "static" && <HeroMark />}
 
         <div className="n2s-above n2s-reveal-mask max-w-3xl">
           <h1 className="font-display text-5xl leading-[1.02] tracking-[-0.02em] text-balance sm:text-7xl">

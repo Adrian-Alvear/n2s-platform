@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { prefersReducedMotion } from "@/lib/motion";
+import { SITE_MOTION } from "@/lib/site";
 
 /** How long the screen takes to fall to the void before the next face loads. */
 const FADE_MS = 520;
@@ -15,7 +16,8 @@ const FADE_MS = 520;
  * shards falling in, or the orrery's boot flight), so the pair reads as one
  * continuous move.
  *
- * Under reduced motion it is an ordinary link.
+ * Under reduced motion, or with the site's motion off (SITE_MOTION), it is an
+ * ordinary link.
  */
 export function PortalLink({
   href,
@@ -51,7 +53,7 @@ export function PortalLink({
 }
 
 export function portalTo(router: ReturnType<typeof useRouter>, href: string) {
-  if (prefersReducedMotion()) {
+  if (!SITE_MOTION || prefersReducedMotion()) {
     router.push(href);
     return;
   }
