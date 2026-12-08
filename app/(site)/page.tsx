@@ -242,7 +242,12 @@ export default function Home() {
           <ul className="mt-14 grid grid-cols-1 gap-12 md:grid-cols-2 md:gap-8">
             {selected.map((work, i) => (
               <Reveal as="li" key={work.slug} delay={i * 120}>
-                <WorkCard work={work} headingLevel={3} />
+                {/* Backed, so the film's glass form never prints through the text. */}
+                <WorkCard
+                  work={work}
+                  headingLevel={3}
+                  className="rounded-3xl bg-background/75 p-4 backdrop-blur-md md:p-5"
+                />
               </Reveal>
             ))}
           </ul>

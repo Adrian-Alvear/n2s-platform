@@ -16,12 +16,20 @@ export function StatusBadge({ work }: { work: Work }) {
   );
 }
 
-export function WorkCard({ work, headingLevel = 2 }: { work: Work; headingLevel?: 2 | 3 }) {
+export function WorkCard({
+  work,
+  headingLevel = 2,
+  className = "",
+}: {
+  work: Work;
+  headingLevel?: 2 | 3;
+  className?: string;
+}) {
   const shot = work.shots[0];
   const Heading = headingLevel === 2 ? "h2" : "h3";
 
   return (
-    <Link href={`/work/${work.slug}`} className="group n2s-card block h-full">
+    <Link href={`/work/${work.slug}`} className={`group n2s-card block h-full ${className}`}>
       {shot && (
         <Image
           src={shot.src}
