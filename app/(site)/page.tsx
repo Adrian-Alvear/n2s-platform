@@ -1,15 +1,21 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { AUDIENCE, HERO_MODE, HERO_POSTER, HERO_VIDEO, PRINCIPLES, SERVICES, SITE } from "@/lib/site";
-import { labPieces } from "@/lib/content";
+import { featuredWork } from "@/lib/content";
+import { WORK } from "@/lib/work-data";
+import { WorkCard } from "@/components/work/work-card";
 import { Reveal } from "@/components/reveal";
 import { GlassLink } from "@/components/glass-link";
 import { SiteBackdrop } from "@/components/site-backdrop";
-import { MotionPlate } from "@/components/site/motion-plate";
 import { HeroVideo } from "@/components/site/hero-video";
 import { MorphBackdrop } from "@/components/site/morph/MorphBackdrop";
 import { HeroForms } from "@/components/site/morph/HeroForms";
 import { DevHud } from "@/components/site/morph/DevHud";
 import { FilmBackdrop } from "@/components/film/FilmBackdrop";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 /**
  * The front face (docs/BUILD-PROMPT.md §2.1).
@@ -18,7 +24,7 @@ import { FilmBackdrop } from "@/components/film/FilmBackdrop";
  * rhythm: statement, position, approach, services, contact.
  */
 export default function Home() {
-  const lab = labPieces();
+  const selected = featuredWork(WORK);
 
   return (
     // The film is always dark, so the page takes the dark tokens in any OS
@@ -218,7 +224,7 @@ export default function Home() {
         Selected work renders ONLY when there is work to show. A section that
         announces its own absence is §2.3 failure mode #1.
       */}
-      {lab.length > 0 && (
+      {selected.length > 0 && (
         <section data-film="work" className="mx-auto max-w-6xl px-6 pb-28 md:pb-40">
           <Reveal>
             <div className="flex items-baseline justify-between">
@@ -226,29 +232,20 @@ export default function Home() {
                 Selected work
               </h2>
               <Link
-                href="/lab"
+                href="/work"
                 className="n2s-link font-mono text-xs text-muted hover:text-foreground"
               >
                 All work <span className="n2s-arrow">→</span>
               </Link>
             </div>
           </Reveal>
-          <div className="mt-14 grid grid-cols-1 gap-6 md:grid-cols-2 md:gap-8">
-            {lab.slice(0, 4).map((piece, i) => (
-              <Reveal key={piece.slug} delay={i * 120}>
-                <Link href={`/lab/${piece.slug}`} className="group n2s-card block">
-                  <MotionPlate
-                    seed="c"
-                    className="aspect-video w-full rounded-3xl"
-                  />
-                  <h3 className="font-display mt-6 text-2xl transition-colors group-hover:text-accent">
-                    {piece.title}
-                  </h3>
-                  <p className="mt-2 text-sm text-muted">{piece.summary}</p>
-                </Link>
+          <ul className="mt-14 grid grid-cols-1 gap-12 md:grid-cols-2 md:gap-8">
+            {selected.map((work, i) => (
+              <Reveal as="li" key={work.slug} delay={i * 120}>
+                <WorkCard work={work} headingLevel={3} />
               </Reveal>
             ))}
-          </div>
+          </ul>
         </section>
       )}
 

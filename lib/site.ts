@@ -3,11 +3,19 @@
  * Copy lives here so it is changed in one place and can be tested.
  */
 
+import { ABOUT } from "./about";
+
 export const SITE = {
   name: "N2S",
   /** Use verbatim. AI deliberately does not appear here (§2.1). */
   positioning: "A software studio for problems that don't have a product yet.",
   email: "adrianalvear09@gmail.com",
+  /**
+   * The public origin, for canonical URLs, Open Graph and the sitemap.
+   * TODO(Adrian): set NEXT_PUBLIC_SITE_URL (e.g. https://n2s.<domain>) at build
+   * time once the domain is live. Until then links resolve to localhost.
+   */
+  url: (process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000").replace(/\/$/, ""),
   /** Expands to "Nothing to Success" — once, on /studio only (§2.4). */
   expansion: "Nothing to Success",
 } as const;
@@ -39,14 +47,13 @@ export const AUDIENCE = [
 
 /**
  * The founder (§2.4 — studio voice, founder named, no team page).
- * Blank fields render nothing rather than a placeholder.
+ * The personal details live in lib/about.ts; blank fields render nothing.
  */
 export const FOUNDER = {
-  name: "Adrian Alvear",
+  name: ABOUT.name,
   role: "Founder",
-  photo: "/brand/adrian.jpg",
-  /** From LinkedIn — paste the About text here. Renders nothing while empty. */
-  bio: "",
+  photo: ABOUT.photo,
+  bio: ABOUT.bio.join("\n\n"),
 } as const;
 
 /**
@@ -68,7 +75,7 @@ export const PRINCIPLES = [
   },
   {
     title: "Shipped, not demoed",
-    body: "The work is judged by what runs, not by what was presented. Everything in the Lab is live and clickable for exactly that reason.",
+    body: "The work is judged by what runs, not by what was presented.",
   },
 ] as const;
 

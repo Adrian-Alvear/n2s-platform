@@ -7,11 +7,14 @@ export function SiteHeader() {
     <header className="mx-auto flex w-full max-w-5xl items-baseline justify-between px-6 py-8">
       <HeaderMark>{SITE.name}</HeaderMark>
       <nav className="flex gap-6 font-mono text-xs tracking-wide text-muted uppercase">
-        <Link href="/lab" className="n2s-link hover:text-foreground">
-          Lab
+        <Link href="/work" className="n2s-link hover:text-foreground">
+          Work
         </Link>
         <Link href="/studio" className="n2s-link hover:text-foreground">
           Studio
+        </Link>
+        <Link href="/about" className="n2s-link hover:text-foreground">
+          About
         </Link>
         <Link href="/contact" className="n2s-link hover:text-foreground">
           Contact

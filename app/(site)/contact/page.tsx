@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Contact — N2S",
+  title: "Contact",
+  alternates: { canonical: "/contact" },
   description: `Email ${SITE.email}`,
 };
 

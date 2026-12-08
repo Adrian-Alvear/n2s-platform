@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { FOUNDER, PRINCIPLES, SITE } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Studio — N2S",
+  title: "Studio",
+  alternates: { canonical: "/studio" },
   description: "How N2S works.",
 };
 
