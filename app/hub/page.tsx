@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { identityFromHeaders } from "@/lib/auth";
 import { HubWorld } from "@/components/hub-world";
 import { PortalLink } from "@/components/portal-link";
+
+export const metadata: Metadata = {
+  title: "Ecosystem",
+  robots: { index: false, follow: false },
+};
 
 /**
  * The back face — the assistant's ecosystem (docs/BUILD-PROMPT.md §2.2).

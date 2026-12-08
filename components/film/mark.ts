@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { MeshSurfaceSampler } from "three/addons/math/MeshSurfaceSampler.js";
 
 /**
- * The N2S mark as 3D geometry, traced from public/brand/n2s-icon.png.
+ * The N2S mark as 3D geometry, traced from design/brand/n2s-icon.png.
  *
  * The icon is a ring broken in two places with a blade crossing it: a long
  * gap at the upper right where the blade breaks out, and a narrow one at the

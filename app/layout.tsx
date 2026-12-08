@@ -1,10 +1,34 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { SITE } from "@/lib/site";
+import { ABOUT } from "@/lib/about";
 import { display, numeric, text } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "N2S",
+  metadataBase: new URL(SITE.url),
+  title: { default: "N2S", template: "%s — N2S" },
   description: "A software studio for problems that don't have a product yet.",
+  applicationName: "N2S",
+  authors: [{ name: ABOUT.name, url: ABOUT.links.github }],
+  openGraph: {
+    type: "website",
+    siteName: "N2S",
+    title: "N2S",
+    description: "A software studio for problems that don't have a product yet.",
+    locale: "en",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "N2S",
+    description: "A software studio for problems that don't have a product yet.",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#05060a" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f6fa" },
+  ],
 };
 
 export default function RootLayout({
