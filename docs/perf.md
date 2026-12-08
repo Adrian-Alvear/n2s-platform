@@ -154,3 +154,60 @@ weak GPU, the levers are, in order of how little they show:
 
 Each one changes the look slightly (edge smoothness, refraction sharpness,
 density), so none is applied. They are Adrian's call.
+
+---
+
+# Static mode (2026-12-08, later the same day)
+
+Adrian tried the film build on his Windows machine and found it still not
+smooth, so all motion on the public site is now switched off:
+`HERO_MODE = "static"` in `lib/site.ts`, which sets `SITE_MOTION = false`.
+
+- **No WebGL.** The film code stays in `components/film/` but isn't mounted.
+  Every motion backdrop is a lazy chunk declared in
+  `components/site/motion-backdrops.tsx`, so three.js, `@react-three/*`,
+  postprocessing and Lenis are not downloaded on any public route. That was
+  checked by scanning each route's chunks and in a real browser: no canvas,
+  no Lenis.
+- **Native scroll.** Lenis isn't loaded, and `scroll-behavior` is `auto`.
+- **Nothing animates.** `data-motion="off"` on the site layout (and on the
+  404 page, which sits outside the layout):
+  - stops every CSS animation;
+  - limits transitions to colour and opacity on hover;
+  - drops the hover lifts and arrow nudges;
+  - freezes the drifting atmosphere.
+
+  `Reveal` leaves content exactly as the server rendered it, and the link to
+  the hub is a plain navigation. In the browser, `document.getAnimations()`
+  is empty on every route and nothing is at opacity 0 at load.
+- **Hero:** same type, colours and dark background. The N2S mark
+  (`public/brand/n2s-mark-light.webp`, 16 KB, a transparent version derived
+  from `design/brand/n2s-icon-bw.png`) sits where the crystal mark formed, on
+  wide screens only.
+- **To turn the film back on:** set `HERO_MODE` back to `"film"`.
+
+Same method as above (median of 3 runs, production build). "Film" is the
+optimised film build measured earlier today.
+
+| Home page | Desktop film | Desktop static | Phone film | Phone static |
+|---|---:|---:|---:|---:|
+| JS transferred | 531 KB | **154 KB** | 531 KB | **154 KB** |
+| JS decoded | 1764 KB | **494 KB** | 1764 KB | **494 KB** |
+| Average FPS while scrolling | 59.7 | **60.0** | 58.9 | 59.1 |
+| p95 frame time | 16.7 ms | 16.7 ms | 16.8 ms | 16.8 ms |
+| Worst frame | 67 ms | **17 ms** | 183 ms | **83 ms** |
+| Long tasks during scroll | 0 | 0 | 1 (62 ms) | **0** |
+| Long tasks during load | 3 | **0** | 8 | **2** |
+| Total blocking time, load | 93 ms | **0** | 822 ms | **108 ms** |
+| LCP | 80 ms | 108 ms | 164 ms | 176 ms |
+| WebGL canvas | yes | **no** | yes | **no** |
+
+`/work` and `/work/launches` load the same 154 KB of JS as the home page now
+does. They scroll at 60 fps with no long tasks; the phone profile still has
+one ~95 ms load task, which is React hydrating.
+
+The LCP differences are run-to-run noise on localhost: the largest element is
+the headline text either way.
+
+Screenshots of every public route (desktop 1440×900 and phone 390×844, light
+and dark OS) are in `shots/static/` (gitignored).

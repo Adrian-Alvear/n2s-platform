@@ -36,7 +36,11 @@ but not geometry, not the canvas, not the shell. See BUILD-PROMPT §0 and §2.
 full front face (`/`, `/work`, `/studio`, `/about`, `/contact`), and the orrery ported
 from v1 and mounted at `/hub`.
 
-**The front face is now a scroll film** (`HERO_MODE = "film"` in
+**The front face is static as of 2026-12-08** (`HERO_MODE = "static"` in
+`lib/site.ts`): Adrian asked for all motion removed — no WebGL, no Lenis, no
+entrances, native scroll; numbers in `docs/perf.md`. Setting `HERO_MODE` back
+to `"film"` restores everything below. The film, when on, is a scroll film
+(formerly `HERO_MODE = "film"` in
 `lib/site.ts`, code in `components/film/`). Glass shards drift as debris on the
 right, pour toward a small core light as you scroll, and become the **N2S mark
 in crystal glass** (`film/mark.ts`, traced from `design/brand/n2s-icon.png`).
