@@ -25,8 +25,16 @@ const KEYS: { pos: [number, number, number]; look: [number, number, number] }[] 
 
 const INTRO_SECONDS = 2.8;
 
+/**
+ * On narrow screens the form sits centred, directly under the single reading
+ * column, so past the hero it would print through body copy. There the scene
+ * steps back to this opacity once the hero has scrolled away.
+ */
+const NARROW_READING_OPACITY = 0.28;
+
 export function FilmCamera({ reducedMotion }: { reducedMotion: boolean }) {
-  const { camera, size } = useThree();
+  const { camera, size, gl } = useThree();
+  const shownOpacity = useRef(1);
   const pos = useMemo(() => new THREE.Vector3(), []);
   const look = useMemo(() => new THREE.Vector3(), []);
   const want = useMemo(() => new THREE.Vector3(), []);
@@ -57,6 +65,17 @@ export function FilmCamera({ reducedMotion }: { reducedMotion: boolean }) {
     if (narrow) {
       wantLook.x = 0;
       want.z += 4;
+    }
+
+    // Narrow screens: fade the scene back behind the text after the hero
+    // (chapter 0 → 1). Written only when it changes, never per frame.
+    const k = Math.min(1, Math.max(0, (film.chapter - 0.3) / 0.7));
+    // Reduced motion: no scroll-linked fade, just two resting states.
+    const fade = reducedMotion ? (film.chapter > 0.5 ? 1 : 0) : k * k * (3 - 2 * k);
+    const opacity = narrow ? 1 - (1 - NARROW_READING_OPACITY) * fade : 1;
+    if (Math.abs(opacity - shownOpacity.current) > 0.01) {
+      shownOpacity.current = opacity;
+      gl.domElement.style.opacity = opacity.toFixed(2);
     }
 
     // Cold open: fall in from far out along the first keyframe's line.

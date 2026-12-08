@@ -21,7 +21,9 @@ export default function Home() {
   const lab = labPieces();
 
   return (
-    <main>
+    // The film is always dark, so the page takes the dark tokens in any OS
+    // scheme (see :root:has([data-scheme="dark"]) in globals.css).
+    <main data-scheme={HERO_MODE === "film" ? "dark" : undefined}>
       {HERO_MODE === "particles" && <DevHud />}
       {HERO_MODE === "film" && <FilmBackdrop />}
       {/* 1 — HERO */}
@@ -113,25 +115,25 @@ export default function Home() {
         </Reveal>
       </section>
 
-      {/* 3 — FEATURED PLATE */}
+      {/* 3 — APPROACH NOTE. Was a generated gradient plate with this card on
+          it; the plate was an empty grey panel, so the card stands alone. */}
       <section data-film="featured" className="mx-auto max-w-6xl px-6 pb-28 md:pb-40">
         <Reveal>
-          <MotionPlate className="relative aspect-video w-full rounded-3xl">
-            <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-            <div className="absolute inset-x-0 bottom-0 flex flex-col gap-6 p-6 md:flex-row md:items-end md:justify-between md:p-10">
-              <div className="liquid-glass max-w-md rounded-2xl p-6 md:p-8">
-                <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">
-                  Our approach
-                </p>
-                <p className="mt-3 text-sm leading-relaxed md:text-base">
-                  Start with the problem, not the technology. Build the smallest
-                  thing that proves the answer, put it in front of real use, and
-                  let what happens next decide the roadmap.
-                </p>
-              </div>
-              <GlassLink href="/studio">Read more</GlassLink>
+          <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+            <div className="liquid-glass max-w-md rounded-2xl p-6 md:p-8">
+              <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">
+                Our approach
+              </p>
+              <p className="mt-3 text-sm leading-relaxed md:text-base">
+                Start with the problem, not the technology. Build the smallest
+                thing that proves the answer, put it in front of real use, and
+                let what happens next decide the roadmap.
+              </p>
             </div>
-          </MotionPlate>
+            <GlassLink href="/studio" className="self-start md:self-auto">
+              Read more
+            </GlassLink>
+          </div>
         </Reveal>
       </section>
 
@@ -143,11 +145,10 @@ export default function Home() {
           </h2>
         </Reveal>
 
+        {/* Left column only: the right is left open for the film's form,
+            which the camera frames on that side on wide screens. */}
         <div className="mt-16 grid grid-cols-1 gap-10 md:grid-cols-2 md:gap-12">
           <Reveal>
-            <MotionPlate seed="b" className="aspect-[4/3] w-full rounded-3xl" />
-          </Reveal>
-          <Reveal delay={120}>
             <div className="divide-y divide-rule">
               {PRINCIPLES.slice(0, 2).map((p) => (
                 <div key={p.title} className="py-8 first:pt-0 last:pb-0">

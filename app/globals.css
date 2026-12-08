@@ -13,11 +13,17 @@
   --silver: #b9c0cc;
   --platinum: #8b93a3;
   --sungold: #f0d9a8;
+  /* Muted text on the void: a step lighter than PLATINUM so small mono labels
+     keep AA (≥4.5:1) over the film's lit navy as well as plain black. */
+  --muted-dark: #9aa1af;
 
-  /* Semantic — light theme */
+  /* Semantic — light theme.
+     Muted text is darker than PLATINUM here: platinum on starlight is 2.9:1,
+     which fails WCAG AA. #4a5160 holds 4.5:1 even over the atmosphere's
+     greyest and warmest fields. */
   --background: var(--starlight);
   --foreground: var(--void);
-  --muted: var(--platinum);
+  --muted: #4a5160;
   --rule: color-mix(in oklab, var(--void) 12%, transparent);
   --accent: color-mix(in oklab, var(--sungold) 70%, var(--void));
 
@@ -32,7 +38,7 @@
   @media (prefers-color-scheme: dark) {
     --background: var(--void);
     --foreground: var(--starlight);
-    --muted: var(--platinum);
+    --muted: var(--muted-dark);
     --rule: color-mix(in oklab, var(--silver) 18%, transparent);
     --accent: var(--sungold);
   }
@@ -41,7 +47,22 @@
 :root[data-theme="dark"] {
   --background: var(--void);
   --foreground: var(--starlight);
-  --muted: var(--platinum);
+  --muted: var(--muted-dark);
+  --rule: color-mix(in oklab, var(--silver) 18%, transparent);
+  --accent: var(--sungold);
+}
+
+/*
+  The scroll film is always dark, whatever the OS scheme. A page that mounts
+  it marks itself with data-scheme="dark", and the whole document takes the
+  dark tokens — header and footer included, which sit outside the page's
+  <main>. CSS-only, so it holds without JavaScript too.
+*/
+:root:has([data-scheme="dark"]) {
+  color-scheme: dark;
+  --background: var(--void);
+  --foreground: var(--starlight);
+  --muted: var(--muted-dark);
   --rule: color-mix(in oklab, var(--silver) 18%, transparent);
   --accent: var(--sungold);
 }
@@ -450,6 +471,21 @@ body {
   outline-offset: 4px;
   border-radius: 2px;
 }
+
+/* Skip link: off-screen until it takes keyboard focus. */
+.n2s-skip {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.6rem 1rem;
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.875rem;
+  transform: translateY(-200%);
+}
+.n2s-skip:focus-visible { transform: none; }
 
 html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) {

@@ -13,8 +13,13 @@ export default function SiteLayout({
   // paints underneath it and disappears.
   return (
     <div className="relative z-0 flex min-h-dvh flex-col">
+      <a href="#content" className="n2s-skip">
+        Skip to content
+      </a>
       <SiteHeader />
-      <div className="flex-1">{children}</div>
+      <div id="content" tabIndex={-1} className="flex-1 outline-none">
+        {children}
+      </div>
       <SiteFooter />
     </div>
   );
