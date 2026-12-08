@@ -116,6 +116,7 @@ export function Shards({ reducedMotion }: { reducedMotion: boolean }) {
   const mark = useMemo(() => markGeometry(RADIUS), []);
   const tiles = useMemo(() => buildTiles(mark), [mark]);
   const solid = useRef<THREE.Mesh>(null!);
+  const solidMat = useRef<THREE.Material | null>(null);
   // The loose shards' material, so their finish can follow the assembly.
   const tileMat = useRef<(THREE.MeshPhysicalMaterial & { chromaticAberration: number }) | null>(null);
   const geometry = useMemo(prism, []);
@@ -142,7 +143,10 @@ export function Shards({ reducedMotion }: { reducedMotion: boolean }) {
     assembled.current += (want - assembled.current) * Math.min(1, dt * 3.2);
     const a = assembled.current;
 
-    for (let i = 0; i < tiles.length; i++) {
+    // Once the tiles are absorbed into the solid mark they are not drawn, so
+    // their 1100 matrices need no updating (the bulk of the frame's CPU work).
+    const tilesShown = a < 0.985;
+    for (let i = 0; tilesShown && i < tiles.length; i++) {
       const tile = tiles[i];
       // Each tile arrives at its own moment, so the form closes gradually.
       const local = easeInOut(Math.min(1, Math.max(0, (a * 1.45 - tile.seed * 0.45))));
@@ -167,7 +171,7 @@ export function Shards({ reducedMotion }: { reducedMotion: boolean }) {
       m.compose(p, q, sc);
       mesh.current.setMatrixAt(i, m);
     }
-    mesh.current.instanceMatrix.needsUpdate = true;
+    if (tilesShown) mesh.current.instanceMatrix.needsUpdate = true;
 
     // Loose shards are quiet — frosted and dim, so the debris never competes
     // with the mark — and gain their shine as they land. The finished mark is
@@ -180,7 +184,10 @@ export function Shards({ reducedMotion }: { reducedMotion: boolean }) {
       tileMat.current.chromaticAberration = 0.02 + 0.1 * shine;
     }
     // Once the mark has fully formed the tiles are gone; skip drawing them.
-    mesh.current.visible = a < 0.985;
+    // Hidden through the MATERIAL, not the mesh: drei's transmission material
+    // skips its offscreen scene render only when the material is invisible,
+    // so hiding the mesh alone would keep paying for a pass nobody sees.
+    if (tileMat.current) tileMat.current.visible = tilesShown;
 
     // The light inside: a spark while the tiles are debris, growing into the
     // core the finished form glows with. The glass refracts it — that inner
@@ -191,7 +198,9 @@ export function Shards({ reducedMotion }: { reducedMotion: boolean }) {
     coreLight.current.intensity = (2.5 + grow * 32) * intro;
 
     const reveal = smooth(0.82, 1, a);
-    solid.current.visible = reveal > 0.001;
+    // Same for the solid mark: until it materialises, its 1280px offscreen
+    // pass would run every frame for nothing.
+    if (solidMat.current) solidMat.current.visible = reveal > 0.001;
     solid.current.scale.setScalar(0.94 + 0.06 * reveal);
 
     // The finished form turns slowly; the debris field turns with it.
@@ -211,8 +220,10 @@ export function Shards({ reducedMotion }: { reducedMotion: boolean }) {
         <meshBasicMaterial color={[1.6, 1.45, 1.2]} toneMapped={false} />
       </mesh>
       <pointLight ref={coreLight} position={[0, 0, -0.4]} color="#f3e6cc" distance={9} decay={1.6} />
-      <mesh ref={solid} geometry={mark} visible={false}>
+      <mesh ref={solid} geometry={mark}>
         <MeshTransmissionMaterial
+          ref={solidMat as never}
+          visible={false}
           samples={8}
           resolution={1280}
           transmission={1}

@@ -1,6 +1,7 @@
 "use client";
 
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import { Bloom, EffectComposer, Noise, ToneMapping, Vignette } from "@react-three/postprocessing";
@@ -58,14 +59,130 @@ function DevSnapshot() {
   return null;
 }
 
+/**
+ * Get every shader ready before the first frame, without blocking the page.
+ *
+ * Without this, the first frame compiled every program synchronously (a ~1 s
+ * freeze during the intro), and the crystal mark, hidden until the shards
+ * assemble, compiled its glass shader the moment it first appeared. That froze
+ * the page for ~0.8 s halfway down the scroll.
+ *
+ * 1. Compile in parallel, off the main thread (KHR_parallel_shader_compile
+ *    via three's compileAsync). Twice: drei's MeshTransmissionMaterial adds
+ *    USE_TRANSMISSION to its defines inside onBeforeCompile, which changes
+ *    three's program cache key, so the program it really draws with is a
+ *    second one.
+ * 2. Draw everything once, glass included, into a 1x1 target in the same
+ *    format the composer renders the scene into (half float, 4x MSAA).
+ *    Drivers finish compiling at first draw, per target format (pipeline
+ *    state), and that was most of the freeze. Then wait on a GPU fence,
+ *    polled without blocking, so the main thread never waits for it.
+ *
+ * The canvas stays still (frameloop "never") until this is done: the intro
+ * starts a moment later instead of stuttering.
+ */
+const COMPOSER_SAMPLES = 4;
+
+function ShaderWarmup({ onReady }: { onReady: () => void }) {
+  const { gl, scene, camera } = useThree();
+  useEffect(() => {
+    let done = false;
+    let poll = 0;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.clearTimeout(poll);
+      onReady();
+    };
+    const target = new THREE.WebGLRenderTarget(1, 1, {
+      type: THREE.HalfFloatType,
+      samples: COMPOSER_SAMPLES,
+    });
+    const intoTarget = <T,>(fn: () => T): T => {
+      const previous = gl.getRenderTarget();
+      try {
+        gl.setRenderTarget(target);
+        return fn();
+      } finally {
+        gl.setRenderTarget(previous);
+      }
+    };
+    const compile = () => intoTarget(() => gl.compileAsync(scene, camera));
+
+    // Draw every mesh once, including the ones the film keeps hidden for now.
+    const drawOnce = () => {
+      const restore: (() => void)[] = [];
+      scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const { visible, frustumCulled } = mesh;
+        mesh.visible = true;
+        mesh.frustumCulled = false;
+        restore.push(() => Object.assign(mesh, { visible, frustumCulled }));
+        for (const m of ([] as THREE.Material[]).concat(mesh.material)) {
+          const v = m.visible;
+          m.visible = true;
+          restore.push(() => (m.visible = v));
+        }
+      });
+      try {
+        intoTarget(() => gl.render(scene, camera));
+      } finally {
+        restore.forEach((r) => r());
+      }
+    };
+
+    const waitForGpu = () => {
+      const ctx = gl.getContext();
+      if (!("fenceSync" in ctx)) return finish();
+      const sync = ctx.fenceSync(ctx.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) return finish();
+      ctx.flush();
+      const check = () => {
+        if (done) return ctx.deleteSync(sync);
+        if (ctx.getSyncParameter(sync, ctx.SYNC_STATUS) === ctx.SIGNALED) {
+          ctx.deleteSync(sync);
+          finish();
+        } else poll = window.setTimeout(check, 16);
+      };
+      check();
+    };
+
+    Promise.resolve()
+      .then(compile)
+      .then(compile)
+      .then(drawOnce)
+      .then(waitForGpu)
+      // Any failure: fall through, and the first frame compiles as it always did.
+      .catch(finish)
+      .finally(() => window.setTimeout(() => target.dispose(), 0));
+    // Never hold the film back for long, whatever the driver does.
+    const failsafe = window.setTimeout(finish, 5000);
+    return () => {
+      window.clearTimeout(failsafe);
+      window.clearTimeout(poll);
+    };
+  }, [gl, scene, camera, onReady]);
+  return null;
+}
+
 export function FilmCanvas() {
   const [reduced, setReduced] = useState<boolean | null>(null);
+  const [warm, setWarm] = useState(false);
+  const onWarm = useCallback(() => setWarm(true), []);
   useEffect(() => setReduced(prefersReducedMotion()), []);
   if (reduced === null) return null;
 
   return (
     <CatchErrors>
       <Canvas
+        // Held at "never" until the shaders are compiled, then runs as before.
+        frameloop={warm ? "always" : "never"}
+        onCreated={({ gl }) => {
+          // The synchronous link-status query on every new program is a debug
+          // aid; in production it only adds main-thread stalls.
+          gl.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
+        }}
         camera={{ position: [0, 0.6, 55], fov: 38 }}
         dpr={[1, 1.5]}
         // flat: tone mapping happens once, in the AgX pass at the end.
@@ -95,13 +212,14 @@ export function FilmCanvas() {
         {/* Film finish: highlights roll off (AgX) instead of clipping,
             glints bloom softly, a whisper of grain stops banding in the
             gradients, and a light vignette holds the eye in frame. */}
-        <EffectComposer multisampling={4}>
+        <EffectComposer multisampling={COMPOSER_SAMPLES}>
           <Bloom intensity={0.45} luminanceThreshold={0.9} luminanceSmoothing={0.15} mipmapBlur />
           <ToneMapping mode={ToneMappingMode.AGX} />
           <Vignette offset={0.28} darkness={0.7} />
           <Noise opacity={0.028} blendFunction={BlendFunction.SOFT_LIGHT} />
         </EffectComposer>
         {process.env.NODE_ENV !== "production" && <DevSnapshot />}
+        {!warm && <ShaderWarmup onReady={onWarm} />}
       </Canvas>
     </CatchErrors>
   );

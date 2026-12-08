@@ -11,20 +11,32 @@ import { SmoothScroll } from "./SmoothScroll";
  */
 const FilmCanvas = dynamic(() => import("./FilmCanvas").then((m) => m.FilmCanvas), { ssr: false });
 
-function webglAvailable(): boolean {
-  try {
-    const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl2") || c.getContext("webgl"));
-  } catch {
-    return false;
-  }
+/**
+ * Whether the browser has WebGL at all — checked WITHOUT creating a context.
+ * Creating a throwaway context here used to cost a synchronous GPU round trip
+ * (over a second on a cold GPU process) in the middle of hydration, delaying
+ * the first paint. If the real context then fails, FilmCanvas's error
+ * boundary drops the film and the page stays as it is.
+ */
+function webglSupported(): boolean {
+  return typeof window !== "undefined" && ("WebGL2RenderingContext" in window || "WebGLRenderingContext" in window);
 }
 
 export function FilmBackdrop() {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    if (!webglAvailable()) return;
+    if (!webglSupported()) return;
+    // Mount once the page has painted and the main thread is idle, so the
+    // film's setup never competes with the text arriving (§4.2).
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (w.requestIdleCallback) {
+      const id = w.requestIdleCallback(() => setReady(true), { timeout: 600 });
+      return () => w.cancelIdleCallback?.(id);
+    }
     const id = window.setTimeout(() => setReady(true), 250);
     return () => window.clearTimeout(id);
   }, []);
