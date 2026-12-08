@@ -33,13 +33,13 @@ but not geometry, not the canvas, not the shell. See BUILD-PROMPT §0 and §2.
 ## Current phase
 
 **Phases 0–2 done.** Foundation, tokens, motion library, Access gate, the
-full front face (`/`, `/lab`, `/studio`, `/contact`), and the orrery ported
+full front face (`/`, `/work`, `/studio`, `/about`, `/contact`), and the orrery ported
 from v1 and mounted at `/hub`.
 
 **The front face is now a scroll film** (`HERO_MODE = "film"` in
 `lib/site.ts`, code in `components/film/`). Glass shards drift as debris on the
 right, pour toward a small core light as you scroll, and become the **N2S mark
-in crystal glass** (`film/mark.ts`, traced from `public/brand/n2s-icon.png`).
+in crystal glass** (`film/mark.ts`, traced from `design/brand/n2s-icon.png`).
 Lenis smooth scroll; the camera follows one keyframe per `[data-film]`
 section. Adrian approved: crystal look, darker tone, quiet matte debris.
 
@@ -68,9 +68,14 @@ JavaScript`, and `window.__n2sSnap()` (dev only) captures real frames.
 running — they share `.next/` and the build kills the dev server. If it dies,
 `rm -rf .next && npm run dev`.
 
-**Still open:** the Lab set — three to five real, working, deployed pieces.
-The registry in `lib/content.ts` is empty by design and every section driven
-by it renders nothing rather than a placeholder. See BUILD-PROMPT §2.3.
+**Polish pass, 2026-12-08 (branch `v2-polish`, `docs/tasks/polish-v2.md`):**
+Access JWT verified with `jose` (JWKS, `aud`, `iss`, fail-closed, admin
+allowlist from `N2S_ADMIN_EMAILS`); `middleware.ts` → `proxy.ts`; next 16.5.1;
+self-hosted fonts; lint in `npm run gates`; OG cards, icons, robots, sitemap,
+404. **The work registry** (`lib/work-data.ts`, typed in `lib/content.ts`)
+holds seven real projects; `/work`, `/work/<slug>` and `/about` are plain and
+meant to be restyled when Adrian redesigns the UI — the data layer is what
+survives. TODOs Adrian must fill are in `lib/about.ts`.
 
 **Next: Phase 3 — the hub.** Re-attach node labels and dive targets to the
 ported world, add `ModuleFrame`, and design the mobile tab bar.
@@ -85,7 +90,7 @@ Tailwind v4 · zustand · Vitest. Package manager is **npm — never pnpm**.
 All three must pass before any slice is done:
 
 ```bash
-npm run gates      # test + typecheck + cf-build
+npm run gates      # lint + test + typecheck + cf-build
 ```
 
 Individually: `npm test`, `npm run typecheck`, `npm run cf-build`.

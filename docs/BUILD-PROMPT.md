@@ -116,14 +116,17 @@ software.
 | Route | Purpose |
 |---|---|
 | `/` | Hero statement, the live 3D world, what N2S does, selected Lab pieces, contact. One page, sectioned. |
-| `/lab` | Working, deployed things. The evidence. See §2.3. |
-| `/lab/[slug]` | One piece: the problem, what was built, what it does, and a link to try it. |
+| `/work` | Real projects, each with an honest status. The evidence. See §2.3. (Was `/lab`; it redirects.) |
+| `/work/[slug]` | One case study: the problem, what was built, how it works, the stack, key decisions, screenshots, links. |
+| `/about` | Adrian: photo, links, the projects. Empty fields render nothing. |
 | `/studio` | Who N2S is, how the work is approached, what an engagement looks like. |
 | `/contact` | A real email address. Nothing else — no form, no calendar embed. |
 
-`/work` is **reserved, not built.** It appears the day there is a real client
-project to put in it. See §2.3 for the content-model rule that makes that a data
-entry rather than a rebuild.
+> **UPDATE, 2026-12-08 (docs/tasks/polish-v2.md).** Adrian is job hunting, so
+> the site also carries a personal layer: `/work` now lists his real projects
+> (registry in `lib/work-data.ts`, same content-model shape as §2.3, facts taken
+> from each repo) and `/about` introduces him. The studio voice is unchanged.
+> A client project, when one lands, is one more record with `client` set.
 
 ### 2.2 The back face — `/hub/*` (private)
 
