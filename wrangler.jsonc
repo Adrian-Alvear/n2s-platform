@@ -4,6 +4,11 @@
 	"name": "n2s",
 	"compatibility_date": "2026-09-07",
 	"compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+	// No *.workers.dev or preview URLs: the only way in is the custom domain,
+	// where Cloudflare Access sits in front of /hub. A workers.dev URL would be
+	// an origin that bypasses Access entirely.
+	"workers_dev": false,
+	"preview_urls": false,
 	"assets": {
 		"directory": ".open-next/assets",
 		"binding": "ASSETS"

@@ -10,7 +10,7 @@ import { PortalLink } from "@/components/portal-link";
  * studio's decoration; a client never sees it.
  */
 export default async function Hub() {
-  const identity = identityFromHeaders(await headers());
+  const identity = await identityFromHeaders(await headers());
 
   return (
     <div className="relative min-h-dvh">
