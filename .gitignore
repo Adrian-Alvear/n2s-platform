@@ -10,3 +10,6 @@ cloudflare-env.d.ts
 .env*
 !.env.example
 .DS_Store
+
+# Screenshot audits are local working material
+shots/audit/
