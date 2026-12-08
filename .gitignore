@@ -14,3 +14,4 @@ cloudflare-env.d.ts
 # Screenshot audits are local working material
 shots/audit/
 shots/polish/
+shots/perf/
