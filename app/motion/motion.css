@@ -261,3 +261,28 @@
 @media (prefers-reduced-motion: no-preference) {
   .mo-preview-box { transition: clip-path 0.5s cubic-bezier(0.65, 0, 0.35, 1); }
 }
+
+/* ---------------------------------------------------------------------------
+   Round 9 B — kinetic. The title runs as a marquee (transform only) over the
+   warp plane with difference blending; the plane fades out for projects
+   with no screenshot (type-only transition). Reduced motion: all still.
+   --------------------------------------------------------------------------- */
+.mo-kin-plane { opacity: 0; transition: opacity 0.4s; }
+.mo-kin-plane[data-ready] { opacity: 1; }
+.mo-kin[data-blank] .mo-kin-plane { opacity: 0; }
+.mo-kin-title { mix-blend-mode: difference; color: #fff; }
+.mo-marquee { display: flex; width: max-content; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mo-marquee { animation: mo-marq 22s linear infinite; }
+  .mo-kin-title { animation: mo-kin-in 0.9s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+  .mo-kin-meta { animation: mo-kin-meta 0.7s 0.15s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+}
+@keyframes mo-marq { to { transform: translateX(-50%); } }
+@keyframes mo-kin-in {
+  from { opacity: 0; transform: translateY(calc(-50% + 12vh)); }
+  to { opacity: 1; transform: translateY(-50%); }
+}
+@keyframes mo-kin-meta {
+  from { opacity: 0; transform: translateY(16px); }
+}

@@ -10,6 +10,8 @@ import { PROJECTS } from "../projects";
  * `problem`, first sentence only, numbered. Hover shows the screenshot in a
  * cursor-following iris and the K1 cursor shows the name; click morphs into
  * /motion/[slug]. Text only from lib/work-data.ts.
+ *
+ * Round 8 verdict: DROPPED. The page stays for reference, off the lab nav.
  */
 export const metadata: Metadata = { title: "Problem index · Motion" };
 

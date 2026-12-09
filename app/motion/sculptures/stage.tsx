@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, ViewTransition } from "react";
 import { titleName } from "../iris-data";
 import type { Project } from "../projects";
-import { SculptureStage, type Finish, type Shape } from "../sculpture-section";
+import { lookFor } from "../project-looks";
+import { SculptureStage } from "../sculpture-section";
 import { SplitHeading } from "../split-heading";
 
 /**
@@ -14,17 +15,6 @@ import { SplitHeading } from "../split-heading";
  * to that project's shape + material (no new canvas, no recompiling: every
  * program was warmed once) and comes back. Titles enter with V1.
  */
-const LOOK: Record<string, { shape: Shape; finish: Finish }> = {
-  still: { shape: "blob", finish: "pearl" },
-  axa: { shape: "slabs", finish: "chrome" },
-  launches: { shape: "ribbon", finish: "particles" },
-  "morning-brief": { shape: "blob", finish: "irid" },
-  feed: { shape: "ribbon", finish: "glass" },
-  keyhints: { shape: "slabs", finish: "clay" },
-  "family-dashboard": { shape: "ribbon", finish: "particlesClay" },
-};
-const FALLBACK = { shape: "ribbon", finish: "clay" } as const;
-
 export function SculptureStory({ projects }: { projects: Project[] }) {
   const [shown, setShown] = useState(0);
   const wrap = useRef<HTMLDivElement>(null);
@@ -58,7 +48,7 @@ export function SculptureStory({ projects }: { projects: Project[] }) {
     };
   }, []);
 
-  const look = LOOK[projects[shown]?.slug ?? ""] ?? FALLBACK;
+  const look = lookFor(projects[shown]?.slug ?? "");
 
   return (
     <div className="grid gap-x-10 md:grid-cols-2">
