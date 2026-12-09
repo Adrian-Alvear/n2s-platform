@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 /**
  * Round 6 — a custom cursor for /motion only. One fixed element, moved with
@@ -10,7 +11,8 @@ import { useEffect, useRef, useState } from "react";
  *   a headline      → a thin vertical text bar
  *   a button / link → shrinks and inverts
  * K1: a solid dot that inverts what is under it (mix-blend-mode:
- * difference); K2: an outlined ring with a label. Mouse-like pointers only
+ * difference). Round 6 verdict (Adrian): K1 kept; K2 (an outlined ring
+ * with a label) was dropped. Mouse-like pointers only
  * (pointer: fine); the native cursor is hidden only while this one is on,
  * and only on this page. Reduced motion: no lerp, no size easing.
  */
@@ -27,7 +29,16 @@ function stateFor(el: Element | null): { state: State; label: string } {
 export function MotionCursor() {
   const ref = useRef<HTMLDivElement>(null);
   const labelRef = useRef<HTMLSpanElement>(null);
-  const [variant, setVariant] = useState<"k1" | "k2">("k1");
+  const pathname = usePathname();
+
+  // After a navigation (the card → page morph) the element under a still
+  // mouse has changed without a pointermove: fall back to the plain dot.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !labelRef.current) return;
+    el.dataset.state = "dot";
+    labelRef.current.textContent = "";
+  }, [pathname]);
 
   useEffect(() => {
     const el = ref.current;
@@ -38,7 +49,6 @@ export function MotionCursor() {
     const pos = { x: -100, y: -100 };
     let raf = 0;
     let last = 0;
-    let state: State | "" = "";
 
     const place = () => {
       el.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
@@ -64,8 +74,7 @@ export function MotionCursor() {
       target.y = e.clientY;
       el.dataset.on = "";
       const s = stateFor(e.target as Element);
-      if (s.state !== state || label.textContent !== s.label) {
-        state = s.state;
+      if (s.state !== el.dataset.state || label.textContent !== s.label) {
         el.dataset.state = s.state;
         label.textContent = s.label;
         // The pill's width animates to the label's: measured once per change.
@@ -93,34 +102,10 @@ export function MotionCursor() {
   }, []);
 
   return (
-    <>
-      <div ref={ref} className="mo-cursor" data-variant={variant} data-state="dot" aria-hidden="true">
-        <span className="mo-cursor-shape">
-          <span ref={labelRef} className="mo-cursor-label" />
-        </span>
-      </div>
-      <div
-        role="group"
-        aria-label="Cursor"
-        className="mo-switch mo-cursor-switch fixed top-16 right-4 z-50 flex gap-1 rounded-full px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase"
-      >
-        {(
-          [
-            ["k1", "K1 Invert"],
-            ["k2", "K2 Ring"],
-          ] as const
-        ).map(([id, text]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={variant === id}
-            onClick={() => setVariant(id)}
-            className="mo-switch-btn rounded-full px-3 py-1.5"
-          >
-            {text}
-          </button>
-        ))}
-      </div>
-    </>
+    <div ref={ref} className="mo-cursor" data-state="dot" aria-hidden="true">
+      <span className="mo-cursor-shape">
+        <span ref={labelRef} className="mo-cursor-label" />
+      </span>
+    </div>
   );
 }

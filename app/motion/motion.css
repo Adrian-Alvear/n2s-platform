@@ -155,8 +155,7 @@
 :root:has(.mo-cursor[data-on]),
 :root:has(.mo-cursor[data-on]) * { cursor: none !important; }
 @media not (pointer: fine) {
-  .mo-cursor,
-  .mo-cursor-switch { display: none; }
+  .mo-cursor { display: none; }
 }
 
 .mo-cursor-shape {
@@ -184,37 +183,13 @@
 .mo-cursor[data-state="text"] .mo-cursor-shape { width: 2px; height: 56px; border-radius: 1px; }
 .mo-cursor[data-state="button"] .mo-cursor-shape { width: 6px; height: 6px; }
 
-/* K1: solid, inverts what is under it. White + difference reads on both
-   Dark and Light; the black label shows the page colour through the pill. */
-.mo-cursor[data-variant="k1"] { mix-blend-mode: difference; }
-.mo-cursor[data-variant="k1"] .mo-cursor-shape { background: #fff; }
-.mo-cursor[data-variant="k1"] .mo-cursor-label { color: #000; }
-.mo-cursor[data-variant="k1"][data-state="button"] .mo-cursor-shape { width: 26px; height: 26px; }
-
-/* K2: an outlined ring with a label, in the theme's own colours. */
-.mo-cursor[data-variant="k2"] .mo-cursor-shape {
-  width: 34px;
-  height: 34px;
-  border: 1.5px solid var(--foreground);
-}
-.mo-cursor[data-variant="k2"][data-state="pill"] .mo-cursor-shape {
-  width: var(--pill, 96px);
-  height: 40px;
-  background: var(--background);
-}
-.mo-cursor[data-variant="k2"] .mo-cursor-label { color: var(--foreground); }
-.mo-cursor[data-variant="k2"][data-state="text"] .mo-cursor-shape {
-  width: 2px;
-  height: 56px;
-  border: 0;
-  background: var(--foreground);
-}
-.mo-cursor[data-variant="k2"][data-state="button"] .mo-cursor-shape {
-  width: 10px;
-  height: 10px;
-  border: 0;
-  background: var(--foreground);
-}
+/* K1 (kept after round 6; K2 ring dropped): solid, inverts what is under
+   it. White + difference reads on both Dark and Light; the black label
+   shows the page colour through the pill. */
+.mo-cursor { mix-blend-mode: difference; }
+.mo-cursor-shape { background: #fff; }
+.mo-cursor-label { color: #000; }
+.mo-cursor[data-state="button"] .mo-cursor-shape { width: 26px; height: 26px; }
 
 @media (prefers-reduced-motion: no-preference) {
   .mo-cursor { transition: opacity 0.2s; }
@@ -223,5 +198,32 @@
       width 0.3s cubic-bezier(0.2, 0.7, 0.1, 1),
       height 0.3s cubic-bezier(0.2, 0.7, 0.1, 1),
       background-color 0.2s;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Round 7 — card → page morph (React <ViewTransition>, share="morph").
+   The browser animates each named pair between its two boxes; old and new
+   snapshots cross-fade. Clicks pass through the overlay. Reduced motion:
+   no animation, an instant swap.
+   --------------------------------------------------------------------------- */
+::view-transition { pointer-events: none; }
+::view-transition-group(.morph) {
+  animation-duration: 520ms;
+  animation-timing-function: cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+::view-transition-old(.morph),
+::view-transition-new(.morph) {
+  /* Fill the morphing box instead of letterboxing between aspect ratios. */
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*),
+  ::view-transition-new(*),
+  ::view-transition-group(*) {
+    animation-duration: 0s !important;
+    animation-delay: 0s !important;
   }
 }
