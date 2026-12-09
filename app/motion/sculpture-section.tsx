@@ -30,7 +30,10 @@ export type Finish =
   | "particlesClay";
 export type Shape = "ribbon" | "slabs" | "blob";
 
-/** Materials and combos, with a perf tag. Measured on a production build
+/** Round 5 verdict (Adrian): all eight are kept, as a toolbox to pick from
+ *  per page. Guard-rail: one 3D piece on screen at a time.
+ *
+ *  Materials and combos, with a perf tag. Measured on a production build
  *  (desktop, real GPU; phone 390 px at 4x CPU throttle): every option had
  *  0 long tasks while scrolling and held 60 fps while the cursor moved the
  *  object, because all programs compile in scroll pauses. The tag ranks

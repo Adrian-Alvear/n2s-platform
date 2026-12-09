@@ -137,3 +137,91 @@
   .mo-sculpture canvas { transition: opacity 0.6s ease-out; }
 }
 
+
+/* ---------------------------------------------------------------------------
+   Round 6 — custom cursor (cursor.tsx). One fixed element, moved by JS with
+   transform; the shape inside changes size per state. The native cursor is
+   hidden only while this one is on (a mouse has moved over /motion).
+   --------------------------------------------------------------------------- */
+.mo-cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: 0;
+}
+.mo-cursor[data-on] { opacity: 1; }
+:root:has(.mo-cursor[data-on]),
+:root:has(.mo-cursor[data-on]) * { cursor: none !important; }
+@media not (pointer: fine) {
+  .mo-cursor,
+  .mo-cursor-switch { display: none; }
+}
+
+.mo-cursor-shape {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  transform: translate(-50%, -50%);
+  overflow: hidden;
+}
+.mo-cursor-label {
+  display: none;
+  white-space: nowrap;
+  font-family: var(--font-numeric), ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.mo-cursor[data-state="pill"] .mo-cursor-label { display: block; }
+.mo-cursor[data-state="pill"] .mo-cursor-shape { width: var(--pill, 96px); height: 40px; }
+.mo-cursor[data-state="text"] .mo-cursor-shape { width: 2px; height: 56px; border-radius: 1px; }
+.mo-cursor[data-state="button"] .mo-cursor-shape { width: 6px; height: 6px; }
+
+/* K1: solid, inverts what is under it. White + difference reads on both
+   Dark and Light; the black label shows the page colour through the pill. */
+.mo-cursor[data-variant="k1"] { mix-blend-mode: difference; }
+.mo-cursor[data-variant="k1"] .mo-cursor-shape { background: #fff; }
+.mo-cursor[data-variant="k1"] .mo-cursor-label { color: #000; }
+.mo-cursor[data-variant="k1"][data-state="button"] .mo-cursor-shape { width: 26px; height: 26px; }
+
+/* K2: an outlined ring with a label, in the theme's own colours. */
+.mo-cursor[data-variant="k2"] .mo-cursor-shape {
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid var(--foreground);
+}
+.mo-cursor[data-variant="k2"][data-state="pill"] .mo-cursor-shape {
+  width: var(--pill, 96px);
+  height: 40px;
+  background: var(--background);
+}
+.mo-cursor[data-variant="k2"] .mo-cursor-label { color: var(--foreground); }
+.mo-cursor[data-variant="k2"][data-state="text"] .mo-cursor-shape {
+  width: 2px;
+  height: 56px;
+  border: 0;
+  background: var(--foreground);
+}
+.mo-cursor[data-variant="k2"][data-state="button"] .mo-cursor-shape {
+  width: 10px;
+  height: 10px;
+  border: 0;
+  background: var(--foreground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mo-cursor { transition: opacity 0.2s; }
+  .mo-cursor-shape {
+    transition:
+      width 0.3s cubic-bezier(0.2, 0.7, 0.1, 1),
+      height 0.3s cubic-bezier(0.2, 0.7, 0.1, 1),
+      background-color 0.2s;
+  }
+}

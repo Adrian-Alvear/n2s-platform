@@ -3,6 +3,7 @@ import { publicWork } from "@/lib/content";
 import { WORK } from "@/lib/work-data";
 import { grotesk } from "./fonts";
 import { IrisCards, type IrisItem } from "./iris-cards";
+import { MotionCursor } from "./cursor";
 import { LookSwitch } from "./look-switch";
 import { SculptureSection } from "./sculpture-section";
 import { ReplayButton, SplitHeading } from "./split-heading";
@@ -73,6 +74,7 @@ export default function MotionPage() {
       </section>
       <SculptureSection />
       <LookSwitch />
+      <MotionCursor />
       <ReplayButton />
     </main>
   );
