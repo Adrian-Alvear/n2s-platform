@@ -28,7 +28,9 @@ export function Sweep({ text, children }: { text: string; children: React.ReactN
         // Two frames so the start state is committed before the run.
         requestAnimationFrame(() => requestAnimationFrame(() => (el.dataset.run = "")));
       },
-      { threshold: 0.35 },
+      // Half the block visible inside the top two-thirds of the screen, so
+      // on desktop it runs where it is seen, not at the bottom edge on load.
+      { threshold: 0.5, rootMargin: "0px 0px -33% 0px" },
     );
     io.observe(el);
     const onEnd = (e: AnimationEvent) => {
