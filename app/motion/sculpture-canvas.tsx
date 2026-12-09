@@ -130,6 +130,12 @@ function drive(
   clayFade.opacity = fade;
 }
 
+/** Keep the piece inside narrow canvases (the round-8 split layout): the
+ *  camera backs off as the canvas gets taller than it is wide. */
+function fitCamera(camera: THREE.Camera, aspect: number) {
+  camera.position.z = 7 * Math.max(1, 0.85 / aspect);
+}
+
 const reduced = () =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -144,7 +150,11 @@ function Sculpture({
   theme: Theme;
   onReady: () => void;
 }) {
-  const { gl, scene, camera, invalidate } = useThree();
+  const { gl, scene, camera, invalidate, size } = useThree();
+  useEffect(() => {
+    fitCamera(camera, size.width / size.height);
+    invalidate();
+  }, [camera, size, invalidate]);
   const group = useRef<THREE.Group>(null);
   const surface = useRef<THREE.Mesh>(null);
   const dots = useRef<THREE.Points>(null);

@@ -1,16 +1,11 @@
-import { publicWork } from "@/lib/content";
-import { WORK } from "@/lib/work-data";
 import type { IrisItem } from "./iris-cards";
+import { PROJECTS } from "./projects";
 
 /** The first three public projects with a real screenshot (round 2), used by
- *  the R1 cards and their /motion/[slug] detail pages (round 7). */
-export const IRIS: IrisItem[] = publicWork(WORK)
-  .filter((w) => w.shots.length > 0)
+ *  the R1 cards. */
+export const IRIS: IrisItem[] = PROJECTS.filter((p) => p.shot)
   .slice(0, 3)
-  .map((w) => {
-    const shot = w.shots[0]!;
-    return { slug: w.slug, title: w.title, summary: w.summary, ...shot };
-  });
+  .map((p) => ({ slug: p.slug, title: p.title, summary: p.summary, ...p.shot! }));
 
 /** Shared view-transition names: the card ↔ the detail hero, and the two
  *  titles. One pair per slug. */

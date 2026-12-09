@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { MotionCursor } from "./cursor";
 import { grotesk } from "./fonts";
+import { LabNav } from "./lab-nav";
 import { LookSwitch } from "./look-switch";
 import "./motion.css";
 
@@ -23,6 +24,7 @@ export default function MotionLayout({
       className={`mo-bench ${grotesk.variable} mx-auto max-w-5xl px-6 pb-[40vh]`}
     >
       {children}
+      <LabNav />
       <LookSwitch />
       <MotionCursor />
     </main>

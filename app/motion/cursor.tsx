@@ -19,6 +19,9 @@ import { useEffect, useRef } from "react";
 type State = "dot" | "pill" | "text" | "button";
 
 function stateFor(el: Element | null): { state: State; label: string } {
+  // Any element can ask for a labelled pill (round 8 presentations).
+  const labelled = el?.closest<HTMLElement>("[data-cursor-label]");
+  if (labelled) return { state: "pill", label: labelled.dataset.cursorLabel ?? "" };
   const card = el?.closest(".iris-card");
   if (card) return { state: "pill", label: card.querySelector("h3")?.textContent ?? "View" };
   if (el?.closest(".mo-split")) return { state: "text", label: "" };

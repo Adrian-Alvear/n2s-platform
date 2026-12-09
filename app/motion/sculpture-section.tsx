@@ -64,12 +64,24 @@ const lookSnapshot = (): Theme =>
     ? "light"
     : "dark";
 
-export function SculptureSection() {
+/**
+ * The lazy 3D stage on its own: one canvas, loaded near the viewport and at
+ * a scroll pause, faded in after its first frame. Used by the bench section
+ * below and by /motion/sculptures (round 8), which drives shape and finish
+ * per project, so there is still only ever one canvas.
+ */
+export function SculptureStage({
+  shape,
+  finish,
+  className,
+}: {
+  shape: Shape;
+  finish: Finish;
+  className?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const [ready, setReady] = useState(false);
-  const [finish, setFinish] = useState<Finish>("clay");
-  const [shape, setShape] = useState<Shape>("ribbon");
   const theme = useSyncExternalStore(
     subscribeLook,
     lookSnapshot,
@@ -95,6 +107,28 @@ export function SculptureSection() {
       cancel();
     };
   }, []);
+
+  return (
+    <div
+      ref={ref}
+      className={`mo-sculpture relative ${className ?? "h-[70vh] min-h-[420px]"}`}
+      data-ready={ready ? "" : undefined}
+    >
+      {near && (
+        <SculptureCanvas
+          shape={shape}
+          finish={finish}
+          theme={theme}
+          onReady={() => setReady(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+export function SculptureSection() {
+  const [finish, setFinish] = useState<Finish>("clay");
+  const [shape, setShape] = useState<Shape>("ribbon");
 
   return (
     <section className="border-t border-current/15 py-24">
@@ -149,20 +183,7 @@ export function SculptureSection() {
           </div>
         </div>
       </div>
-      <div
-        ref={ref}
-        className="mo-sculpture relative h-[70vh] min-h-[420px]"
-        data-ready={ready ? "" : undefined}
-      >
-        {near && (
-          <SculptureCanvas
-            shape={shape}
-            finish={finish}
-            theme={theme}
-            onReady={() => setReady(true)}
-          />
-        )}
-      </div>
+      <SculptureStage shape={shape} finish={finish} />
     </section>
   );
 }

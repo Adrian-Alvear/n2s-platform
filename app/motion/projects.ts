@@ -1,0 +1,25 @@
+import { publicWork, type Shot } from "@/lib/content";
+import { WORK } from "@/lib/work-data";
+
+/**
+ * Every public project, reduced to what the lab presentations use (round 8).
+ * Text comes only from lib/work-data.ts; nothing here is written fresh.
+ */
+export type Project = {
+  slug: string;
+  title: string;
+  summary: string;
+  /** The first sentence of the record's `problem`. */
+  problemLead: string;
+  shot?: Shot;
+};
+
+const firstSentence = (s: string) => s.split(/(?<=[.!?])\s+/)[0] ?? s;
+
+export const PROJECTS: Project[] = publicWork(WORK).map((w) => ({
+  slug: w.slug,
+  title: w.title,
+  summary: w.summary,
+  problemLead: firstSentence(w.problem),
+  shot: w.shots[0],
+}));
