@@ -1,0 +1,5 @@
+{
+  "_note": "SAMPLE DATA for the /room live-studio test. Not live, not real activity. Counts only.",
+  "asOf": "2026-12-09T15:00:00Z",
+  "agents": { "working": 3, "waiting": 1, "done": 2 }
+}

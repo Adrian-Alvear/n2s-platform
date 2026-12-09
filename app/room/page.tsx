@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ABOUT } from "@/lib/about";
+import { SITE } from "@/lib/site";
 import { grotesk } from "../motion/fonts";
 import { PROJECTS } from "../motion/projects";
 import { RoomEntry } from "./room-entry";
@@ -17,9 +19,19 @@ export const metadata: Metadata = {
 
 export default function RoomPage() {
   const projects = PROJECTS.map(({ slug, title, summary }) => ({ slug, title, summary }));
+  // About and Contact panels: only what lib/about.ts and lib/site.ts hold.
+  const about = {
+    name: ABOUT.name,
+    role: ABOUT.role,
+    bio: [...ABOUT.bio],
+    github: ABOUT.links.github,
+    linkedin: ABOUT.links.linkedin,
+    resume: ABOUT.links.resume,
+    email: SITE.email,
+  };
   return (
     <main className={`room-page ${grotesk.variable}`}>
-      <RoomEntry projects={projects} />
+      <RoomEntry projects={projects} about={about} />
     </main>
   );
 }

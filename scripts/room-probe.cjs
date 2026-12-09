@@ -4,7 +4,8 @@
  * scroll). Per run: load the page and record its JS; press "Enter the
  * studio" and record long tasks (>50 ms) until the room is revealed; then
  * press "Look at the screen" and record long tasks and every frame through
- * the camera flight; then Esc and the same for the flight back.
+ * the camera flight; then Esc and the same for the flight back; then the
+ * scroll tour, driven by 30 wheel steps.
  *
  * Usage: PLAYWRIGHT_CORE=…/playwright-core node scripts/room-probe.cjs <base-url> <out.json> [runs]
  * Run against a production build (next start), never next dev.
@@ -91,6 +92,19 @@ async function measure(browser, name) {
 
   const zoomIn = await flight(page, () => page.getByRole("button", { name: "Look at the screen" }).click());
   const zoomOut = await flight(page, () => page.keyboard.press("Escape"));
+  await page.waitForSelector('.room-stage[data-arrived="wide"]', { timeout: 20000 });
+
+  // Scroll tour: enter, then scroll through it with real wheel input.
+  await page.getByRole("button", { name: "Scroll tour" }).click();
+  await page.waitForSelector('.room-stage[data-arrived="tour"]', { timeout: 20000 });
+  await page.mouse.move(prof.viewport.width / 2, prof.viewport.height / 2);
+  const tour = await flight(page, async () => {
+    for (let i = 0; i < 30; i++) {
+      await page.mouse.wheel(0, 100 * prof.deviceScaleFactor); // Chrome divides wheel deltas by DPR
+      await page.waitForTimeout(50);
+    }
+  });
+  tour.reachedEnd = await page.evaluate(() => /End of the tour/.test(document.querySelector(".room-tour-hint")?.textContent ?? ""));
   await ctx.close();
   return {
     pageJS_KB: pageJS,
@@ -99,6 +113,7 @@ async function measure(browser, name) {
     enter: { toRevealMs: Math.round(enterMs), longTasks: enterTasks.length, maxTask: round(Math.max(0, ...enterTasks)), tasks: enterTasks.map(round) },
     zoomIn,
     zoomOut,
+    tour,
   };
 }
 

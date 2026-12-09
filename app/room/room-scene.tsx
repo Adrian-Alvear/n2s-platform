@@ -1,23 +1,28 @@
 "use client";
 
 import { Html } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { buildRoom, SCREEN } from "./room-geometry";
-import type { RoomProject } from "./room-entry";
+import { AxaDemo } from "./axa-demo";
+import type { Features, Panel, RoomProject } from "./room-entry";
+import { buildRoom, FIGURE_SLOTS, figureSlot, ID, LAMP_BULB, SCREEN, SPOTS } from "./room-geometry";
+import { applyLighting, clonePalette, coneMaterial, haloMaterial, PALETTES, paletteAt, roomMaterial } from "./room-material";
+import { slotStates, type StudioStatus } from "./studio-status";
 
 /**
  * The studio corner (loaded only after "Enter the studio", via next/dynamic).
  *
  * Perf rules (docs/perf.md, the film's lessons): frameloop "demand" — a
- * frame is drawn only while the camera eases or the pointer moves it; DPR
- * capped at 1.5; lighting baked into vertex colours, so every surface is one
- * MeshBasicMaterial program and there are no lights or shadows; the scene is
- * hidden until that program is compiled (compileAsync), then revealed after
- * its first real frame; no post-processing.
+ * frame is drawn only while something eases (camera, a book, the tour) or
+ * a uniform changes, plus a slow 10 fps tick while live-studio workers type;
+ * DPR capped at 1.5; lighting is baked into vertex channels and mixed by
+ * one ShaderMaterial (room-material.ts), so the lamp, the hour and hover
+ * are uniform writes; every program is compiled with compileAsync while
+ * the scene is hidden, then the canvas is revealed after its first real
+ * frame; no post-processing.
  */
-export type View = "wide" | "screen";
+export type View = "wide" | "screen" | "tour";
 
 const FOV = 32;
 const WIDE = {
@@ -41,54 +46,109 @@ function screenPose(aspect: number, pos: THREE.Vector3, target: THREE.Vector3) {
   pos.copy(SCREEN.center).add(new THREE.Vector3(0, 0, dist));
 }
 
-/** Pointer cursor over the monitor (kept outside the component: the
- *  renderer's canvas is mutable by design, which the hooks lint can't see). */
-const setCursor = (el: HTMLElement, c: string) => {
-  el.style.cursor = c;
+/** Scroll tour: a smooth path around the room, ending facing the desk. */
+const TOUR = {
+  pos: new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(2.55, 1.85, 2.15),
+      new THREE.Vector3(1.1, 1.75, 0.9),
+      new THREE.Vector3(-0.5, 1.6, 0.1),
+      new THREE.Vector3(-0.9, 1.5, -0.75),
+      new THREE.Vector3(0.75, 1.3, -0.45),
+      new THREE.Vector3(0.05, 1.32, 0.15),
+    ],
+    false,
+    "centripetal",
+  ),
+  target: new THREE.CatmullRomCurve3(
+    [
+      new THREE.Vector3(-0.3, 0.92, -1.6),
+      new THREE.Vector3(-2.3, 1.45, -1.0),
+      new THREE.Vector3(-2.0, 1.4, -1.4),
+      new THREE.Vector3(-1.5, 1.45, -2.1),
+      new THREE.Vector3(-0.5, 0.95, -1.7),
+      new THREE.Vector3(0.05, 1.02, -1.75),
+    ],
+    false,
+    "centripetal",
+  ),
+  stops: 5,
 };
+function tourPose(p: number, aspect: number, pos: THREE.Vector3, target: THREE.Vector3) {
+  TOUR.pos.getPoint(p, pos);
+  TOUR.target.getPoint(p, target);
+  // Narrow screens: step back along the view line.
+  const back = Math.max(1, Math.pow(1.2 / aspect, 0.5));
+  if (back > 1) pos.sub(target).multiplyScalar(back).add(target);
+}
 
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 
-function Room({
-  view,
-  reduced,
-  projects,
-  screenPx,
-  onReady,
-  onArrive,
-  onPickScreen,
-}: {
+/** Mutations of three objects kept outside components (the hooks lint
+ *  can't see that three objects are mutable by design). */
+const setCursor = (el: HTMLElement, c: string) => {
+  el.style.cursor = c;
+};
+const setUniform = (m: THREE.ShaderMaterial, k: string, v: number) => {
+  m.uniforms[k]!.value = v;
+};
+
+type Props = {
   view: View;
   reduced: boolean;
   projects: RoomProject[];
   screenPx: number;
+  selected: string | null;
+  features: Features;
+  hour: number;
+  lampOn: boolean;
+  studio: StudioStatus | null;
   onReady: () => void;
   onArrive: (v: View) => void;
   onPickScreen: () => void;
-}) {
-  const { gl, scene, camera, invalidate } = useThree();
+  onPickBook: (slug: string) => void;
+  onSelect: (slug: string | null) => void;
+  onToggleLamp: () => void;
+  onPanel: (p: Panel) => void;
+  onHover: (label: string | null) => void;
+  onTourEnd: (end: boolean) => void;
+};
+
+function Room(props: Props) {
+  const { view, reduced, projects, screenPx, selected, features, hour, lampOn, studio } = props;
+  const { gl, scene, camera, invalidate, size } = useThree();
   const root = useRef<THREE.Group>(null);
-  const geo = useMemo(() => buildRoom(), []);
-  const material = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true }), []);
+  const geo = useMemo(() => buildRoom(projects.length), [projects.length]);
+  const mats = useMemo(() => ({ room: roomMaterial(), halo: haloMaterial(), cone: coneMaterial() }), []);
+  const dotGeo = useMemo(() => new THREE.SphereGeometry(0.006, 8, 6), []);
+  const dotMats = useMemo(
+    () => ({
+      working: new THREE.MeshBasicMaterial({ color: "#ffe2b0", toneMapped: false }),
+      waiting: new THREE.MeshBasicMaterial({ color: "#c9a46e", toneMapped: false }),
+      done: new THREE.MeshBasicMaterial({ color: "#5d5a54", toneMapped: false }),
+    }),
+    [],
+  );
   useEffect(
     () => () => {
-      geo.room.dispose();
-      geo.monitor.dispose();
-      material.dispose();
+      for (const g of [geo.room, geo.monitor, geo.lamp, geo.poster, geo.notepad, geo.figure, ...geo.books.map((b) => b.geometry)])
+        g.dispose();
+      Object.values(mats).forEach((m) => m.dispose());
+      Object.values(dotMats).forEach((m) => m.dispose());
+      dotGeo.dispose();
     },
-    [geo, material],
+    [geo, mats, dotMats, dotGeo],
   );
 
-  // Warm-up: compile the one program while the scene is hidden, then show
-  // it and reveal the canvas after the first frame that actually drew it.
+  // Warm-up: compile every program while the scene is hidden, then show it
+  // and reveal the canvas after the first frame that actually drew it.
+  // compile() walks visible objects only, synchronously at the start of
+  // compileAsync, so the group is visible for that call alone.
   const firstFrame = useRef(false);
   useEffect(() => {
     const r = root.current;
     if (!r) return;
     let cancelled = false;
-    // compile() only walks visible objects and runs synchronously at the
-    // start of compileAsync, so the group is visible for that call alone; a
-    // frame drawn meanwhile would otherwise compile on the main thread.
     r.visible = true;
     const done = gl.compileAsync(scene, camera);
     r.visible = false;
@@ -103,8 +163,21 @@ function Room({
     };
   }, [gl, scene, camera, invalidate]);
 
-  // Camera flight between the two poses. `from` is wherever the camera is
-  // when the view changes, so a reversal mid-flight never jumps.
+  // Lighting: the hour (or the fixed evening), the lamp, the mood.
+  const palette = useMemo(() => clonePalette(PALETTES.night), []);
+  useEffect(() => {
+    if (features.daynight) paletteAt(hour, palette);
+    else Object.assign(palette, clonePalette(PALETTES.fixed));
+    applyLighting(mats.room, palette, { lampOn, mood: features.mood });
+    const glow = features.mood && lampOn ? 1 : 0;
+    setUniform(mats.halo, "uOpacity", glow);
+    setUniform(mats.cone, "uOpacity", glow);
+    gl.setClearColor(palette.clear);
+    invalidate();
+  }, [features.daynight, features.mood, hour, lampOn, mats, palette, gl, invalidate]);
+
+  // Camera: flights between poses. `from` is wherever the camera is when
+  // the view changes, so a reversal mid-flight never jumps.
   const fly = useRef({
     t: 1,
     view,
@@ -113,6 +186,7 @@ function Room({
     target: new THREE.Vector3().copy(WIDE.target),
     arrived: view,
   });
+  const tour = useRef({ p: 0, goal: 0, end: false });
   const goalPos = useMemo(() => new THREE.Vector3(), []);
   const goalTarget = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => {
@@ -122,8 +196,47 @@ function Room({
     f.fromPos.copy(camera.position);
     f.fromTarget.copy(f.target);
     f.t = reduced ? 1 : 0; // reduced motion: an instant cut
+    if (view === "tour") Object.assign(tour.current, { p: 0, goal: 0, end: false });
     invalidate();
   }, [view, reduced, camera, invalidate]);
+
+  // Scroll tour input: wheel and touch move a goal along the path; the
+  // camera eases toward it. Reduced motion: each gesture jumps one stop.
+  useEffect(() => {
+    if (view !== "tour") return;
+    let lastStep = 0;
+    const push = (dy: number) => {
+      const t = tour.current;
+      if (reduced) {
+        const now = performance.now();
+        if (now - lastStep < 350 || Math.abs(dy) < 2) return;
+        lastStep = now;
+        const stop = Math.round(t.goal * TOUR.stops) + Math.sign(dy);
+        t.goal = t.p = THREE.MathUtils.clamp(stop / TOUR.stops, 0, 1);
+      } else {
+        t.goal = THREE.MathUtils.clamp(t.goal + dy * 0.0005, 0, 1);
+      }
+      invalidate();
+    };
+    const onWheel = (e: WheelEvent) => push(e.deltaMode === 1 ? e.deltaY * 30 : e.deltaY);
+    let ty = 0;
+    const onTouchStart = (e: TouchEvent) => {
+      ty = e.touches[0]?.clientY ?? 0;
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const y = e.touches[0]?.clientY ?? 0;
+      push((ty - y) * 2.5);
+      ty = y;
+    };
+    addEventListener("wheel", onWheel, { passive: true });
+    addEventListener("touchstart", onTouchStart, { passive: true });
+    addEventListener("touchmove", onTouchMove, { passive: true });
+    return () => {
+      removeEventListener("wheel", onWheel);
+      removeEventListener("touchstart", onTouchStart);
+      removeEventListener("touchmove", onTouchMove);
+    };
+  }, [view, reduced, invalidate]);
 
   // Mouse parallax on the wide view only, eased in the frame loop.
   const par = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
@@ -139,7 +252,74 @@ function Room({
     return () => removeEventListener("pointermove", onMove);
   }, [reduced, invalidate]);
 
+  // Hover: one id lifts in the shader; books slide out.
+  const hover = useRef(-1);
+  const books = useRef<(THREE.Mesh | null)[]>([]);
+  const pull = useRef<number[]>([]);
+  const { onHover } = props;
+  const setHover = useMemo(
+    () => (id: number, label: string | null) => {
+      if (hover.current === id) return;
+      hover.current = id;
+      setUniform(mats.room, "uHover", id);
+      setCursor(gl.domElement, id >= 0 ? "pointer" : "");
+      onHover(label);
+      invalidate();
+    },
+    [mats, gl, onHover, invalidate],
+  );
+  const interactive = features.objects;
+  const handlers = (id: number, label: string, onClick: () => void) =>
+    interactive
+      ? {
+          onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+            e.stopPropagation();
+            setHover(id, label);
+          },
+          onPointerOut: () => setHover(-1, null),
+          onClick: (e: ThreeEvent<MouseEvent>) => {
+            e.stopPropagation();
+            setHover(-1, null);
+            onClick();
+          },
+        }
+      : {};
+  useEffect(() => {
+    if (!interactive) setHover(-1, null);
+  }, [interactive, setHover]);
+
+  // Live studio: slot states from the counts; a slow tick while anyone types.
+  const states = useMemo(
+    () => (studio && features.studio ? slotStates(studio.counts, FIGURE_SLOTS) : []),
+    [studio, features.studio],
+  );
+  const figures = useRef<(THREE.Group | null)[]>([]);
+  const typing = states.includes("working") && !reduced && view !== "screen";
+  useEffect(() => {
+    invalidate();
+    if (!typing) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") invalidate();
+    }, 100);
+    return () => clearInterval(id);
+  }, [typing, states, invalidate]);
+
+  // Test hook: where an object is on screen, in CSS px (screenshots, probe).
+  useEffect(() => {
+    const at = (v: THREE.Vector3) => {
+      const p = v.clone().project(camera);
+      return { x: ((p.x + 1) / 2) * size.width, y: ((1 - p.y) / 2) * size.height };
+    };
+    (window as unknown as { __roomPoint?: unknown }).__roomPoint = (name: string) => {
+      if (name.startsWith("book")) return at(geo.books[Number(name.slice(4))]!.spine);
+      if (name === "monitor") return at(SCREEN.center);
+      return at(SPOTS[name as keyof typeof SPOTS]);
+    };
+  }, [camera, size, geo]);
+
+  const halo = useRef<THREE.Mesh>(null);
   const side = useMemo(() => new THREE.Vector3(), []);
+  const { onReady, onArrive, onTourEnd } = props;
   useFrame((state, dt) => {
     const cam = state.camera;
     if (firstFrame.current) {
@@ -148,59 +328,145 @@ function Room({
     }
     const f = fly.current;
     const aspect = state.size.width / state.size.height;
-    if (f.view === "wide") widePose(aspect, goalPos, goalTarget);
-    else screenPose(aspect, goalPos, goalTarget);
-
     let moving = false;
+
+    const t = tour.current;
+    if (f.view === "tour") {
+      const k = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 4);
+      t.p += (t.goal - t.p) * k;
+      if (Math.abs(t.goal - t.p) > 1e-4) moving = true;
+      else t.p = t.goal;
+      const end = t.p > 0.97;
+      if (end !== t.end) {
+        t.end = end;
+        onTourEnd(end);
+      }
+    }
+    if (f.view === "wide") widePose(aspect, goalPos, goalTarget);
+    else if (f.view === "screen") screenPose(aspect, goalPos, goalTarget);
+    else tourPose(t.p, aspect, goalPos, goalTarget);
+
     if (f.t < 1) {
       f.t = Math.min(1, f.t + Math.min(dt, 0.05) / FLY_SECONDS);
       const k = ease(f.t);
       cam.position.lerpVectors(f.fromPos, goalPos, k);
       f.target.lerpVectors(f.fromTarget, goalTarget, k);
-      moving = f.t < 1;
+      moving = moving || f.t < 1;
     } else {
       cam.position.copy(goalPos);
       f.target.copy(goalTarget);
     }
-    if (!moving && f.arrived !== f.view) {
+    if (f.t >= 1 && f.arrived !== f.view) {
       f.arrived = f.view;
       onArrive(f.view);
     }
 
-    // Parallax fades out as the camera leaves the wide view.
+    // Parallax on the wide view; it fades in and out with the flights.
     const p = par.current;
-    const k = 1 - Math.exp(-Math.min(dt, 0.1) * 5);
-    p.x += (p.tx - p.x) * k;
-    p.y += (p.ty - p.y) * k;
-    const amount = f.view === "wide" ? (f.t < 1 ? ease(f.t) : 1) : f.t < 1 ? 1 - ease(f.t) : 0;
+    const kp = 1 - Math.exp(-Math.min(dt, 0.1) * 5);
+    p.x += (p.tx - p.x) * kp;
+    p.y += (p.ty - p.y) * kp;
+    const amount = f.view === "wide" ? ease(f.t) : f.arrived === "wide" ? 1 - ease(f.t) : 0;
     if (amount > 0) {
       side.set(1, 0, -1).normalize();
       cam.position.addScaledVector(side, p.x * 0.12 * amount);
       cam.position.y -= p.y * 0.07 * amount;
+      if (Math.abs(p.tx - p.x) + Math.abs(p.ty - p.y) > 1e-3) moving = true;
     }
     cam.lookAt(f.target);
-    if (moving || Math.abs(p.tx - p.x) + Math.abs(p.ty - p.y) > 1e-3) invalidate();
+
+    // Books: the hovered one slides out.
+    const kb = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 10);
+    books.current.forEach((m, i) => {
+      if (!m) return;
+      const goal = hover.current === ID.book + i ? 0.07 : 0;
+      const cur = (pull.current[i] ??= 0);
+      const next = Math.abs(goal - cur) < 1e-4 ? goal : cur + (goal - cur) * kb;
+      pull.current[i] = next;
+      m.position.z = next;
+      if (next !== goal) moving = true;
+    });
+
+    // The halo faces the camera.
+    halo.current?.quaternion.copy(cam.quaternion);
+
+    // Workers: working ones type (a small bob), done ones lean back.
+    const time = state.clock.elapsedTime;
+    figures.current.forEach((g, i) => {
+      if (!g) return;
+      const s = states[i];
+      g.scale.setScalar(s ? 1.25 : 0);
+      const bob = s === "working" && !reduced ? Math.abs(Math.sin(time * 9 + i * 1.7)) * 0.002 : 0;
+      g.position.y = figureSlot(i).y + bob;
+      g.rotation.x = s === "done" ? -0.18 : 0;
+    });
+
+    if (moving) invalidate();
   });
 
   const live = view === "screen";
   const screenH = Math.round(screenPx / (SCREEN.width / SCREEN.height));
+  const project = selected ? projects.find((p) => p.slug === selected) : undefined;
   return (
     <group ref={root} visible={false}>
-      <mesh geometry={geo.room} material={material} />
+      <mesh geometry={geo.room} material={mats.room} />
       <mesh
         geometry={geo.monitor}
-        material={material}
+        material={mats.room}
         onClick={(e) => {
           e.stopPropagation();
-          onPickScreen();
+          setHover(-1, null);
+          props.onPickScreen();
         }}
-        onPointerOver={() => {
-          if (view === "wide") setCursor(gl.domElement, "pointer");
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          if (view !== "screen") setHover(ID.monitor, "Look at the screen");
         }}
-        onPointerOut={() => {
-          setCursor(gl.domElement, "");
-        }}
+        onPointerOut={() => setHover(-1, null)}
       />
+      <mesh geometry={geo.lamp} material={mats.room} {...handlers(ID.lamp, lampOn ? "Lamp off" : "Lamp on", props.onToggleLamp)} />
+      <mesh geometry={geo.poster} material={mats.room} {...handlers(ID.poster, "About", () => props.onPanel("about"))} />
+      <mesh geometry={geo.notepad} material={mats.room} {...handlers(ID.notepad, "Contact", () => props.onPanel("contact"))} />
+      {geo.books.map((b, i) => (
+        <mesh
+          key={i}
+          ref={(m) => {
+            books.current[i] = m;
+          }}
+          geometry={b.geometry}
+          material={mats.room}
+          {...handlers(ID.book + i, projects[i]!.title, () => props.onPickBook(projects[i]!.slug))}
+        />
+      ))}
+
+      {/* Mood: the lamp's fake glow — a halo at the bulb, a cone of light,
+          a soft pool on the desk. Additive, depth-tested, no post. */}
+      <mesh ref={halo} position={LAMP_BULB} material={mats.halo}>
+        <planeGeometry args={[0.55, 0.55]} />
+      </mesh>
+      <mesh position={[LAMP_BULB.x, (LAMP_BULB.y + 0.755) / 2, LAMP_BULB.z]} material={mats.cone}>
+        <cylinderGeometry args={[0.04, 0.34, LAMP_BULB.y - 0.755, 24, 1, true]} />
+      </mesh>
+      <mesh position={[LAMP_BULB.x, 0.754, LAMP_BULB.z + 0.02]} rotation={[-Math.PI / 2, 0, 0]} material={mats.halo}>
+        <planeGeometry args={[0.9, 0.9]} />
+      </mesh>
+
+      {/* Live studio: one worker per slot, scaled to 0 when unused (so all
+          stay "visible" to the warm-up compile). */}
+      {Array.from({ length: FIGURE_SLOTS }, (_, i) => (
+        <group
+          key={i}
+          ref={(g) => {
+            figures.current[i] = g;
+          }}
+          position={figureSlot(i)}
+          scale={0}
+        >
+          <mesh geometry={geo.figure} material={mats.room} />
+          <mesh geometry={dotGeo} position={[0.018, 0.045, -0.02]} material={dotMats[states[i] ?? "done"]} />
+        </group>
+      ))}
+
       <Html
         transform
         position={[SCREEN.center.x, SCREEN.center.y, SCREEN.center.z + 0.0015]}
@@ -215,36 +481,52 @@ function Room({
           inert={!live}
           aria-hidden={!live}
         >
-          <p className="room-screen-head">
-            <span>Projects</span>
-            <span>{projects.length} records</span>
-          </p>
-          <ol className="room-screen-list">
-            {projects.map((p, i) => (
-              <li key={p.slug}>
-                {/* A plain link: drei's Html is a separate React root, outside the router. */}
-                <a href={`/motion/${p.slug}`}>
-                  <span className="room-screen-num">{String(i + 1).padStart(2, "0")}</span>
-                  <span className="room-screen-title">{p.title}</span>
-                  <span className="room-screen-summary">{p.summary}</span>
-                </a>
-              </li>
-            ))}
-          </ol>
+          {!live && features.living ? (
+            <AxaDemo />
+          ) : project ? (
+            <div className="room-detail">
+              <button type="button" className="room-screen-back" onClick={() => props.onSelect(null)}>
+                ← All projects
+              </button>
+              <h2 className="room-detail-title">{project.title}</h2>
+              <p className="room-detail-summary">{project.summary}</p>
+              {/* A plain link: drei's Html is a separate React root, outside the router. */}
+              <a className="room-detail-open" href={`/motion/${project.slug}`}>
+                Open the project →
+              </a>
+            </div>
+          ) : (
+            <>
+              <p className="room-screen-head">
+                <span>Projects</span>
+                <span>{projects.length} records</span>
+              </p>
+              <ol className="room-screen-list">
+                {projects.map((p, i) => (
+                  <li key={p.slug}>
+                    <a href={`/motion/${p.slug}`}>
+                      <span className="room-screen-num">{String(i + 1).padStart(2, "0")}</span>
+                      <span className="room-screen-title">{p.title}</span>
+                      <span className="room-screen-summary">{p.summary}</span>
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
         </div>
       </Html>
     </group>
   );
 }
 
-export default function RoomScene(props: Parameters<typeof Room>[0]) {
+export default function RoomScene(props: Props) {
   return (
     <Canvas
       frameloop="demand"
       dpr={[1, 1.5]}
-      camera={{ fov: FOV, near: 0.05, far: 30, position: WIDE.pos.toArray() }}
+      camera={{ fov: FOV, near: 0.03, far: 30, position: WIDE.pos.toArray() }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
-      onCreated={({ gl }) => gl.setClearColor("#0e0e0c")}
     >
       <Room {...props} />
     </Canvas>
