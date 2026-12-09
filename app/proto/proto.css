@@ -1,0 +1,48 @@
+/* /proto — the homepage prototype. Builds on ../motion/motion.css (the
+   .mo-bench scope: Dark/Light looks, F1 headlines, V1/V2 entrances, K1
+   cursor, R1 iris, morph). Transform, opacity and clip-path only. */
+
+.pr-shell { padding-bottom: 0; }
+
+/* RISE for the hero's copy and buttons: once, then still. */
+@media (prefers-reduced-motion: no-preference) {
+  .pr-rise { animation: pr-rise 0.7s 0.55s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+  .pr-rise.pr-d2 { animation-delay: 0.7s; }
+}
+@keyframes pr-rise {
+  from { opacity: 0; transform: translateY(16px); }
+}
+
+/* K3-style sweep (sweep.tsx). Hidden until it runs, gone once it has. */
+.pr-sweep-type {
+  display: inline-block;
+  opacity: 0;
+  letter-spacing: -0.04em;
+}
+.pr-sweep[data-done] .pr-sweep-track { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .pr-sweep[data-ready] .pr-sweep-body {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  .pr-sweep[data-ready][data-run] .pr-sweep-body {
+    opacity: 1;
+    transform: none;
+    transition:
+      opacity 0.5s 0.5s ease-out,
+      transform 0.7s 0.5s cubic-bezier(0.2, 0.7, 0.1, 1);
+  }
+  .pr-sweep[data-run] .pr-sweep-type {
+    animation: pr-sweep 1.15s cubic-bezier(0.55, 0, 0.35, 1) both;
+  }
+}
+@keyframes pr-sweep {
+  from { opacity: 1; transform: translateX(100vw); }
+  to { opacity: 1; transform: translateX(-100%); }
+}
+
+/* R1 screenshot: no hover on touch screens, so the image just shows. */
+@media not (pointer: fine) {
+  .pr-iris .iris-img { clip-path: none; }
+}
+.mo-bench .pr-iris[data-open] { border-color: var(--mo-accent); }

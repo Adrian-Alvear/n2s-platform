@@ -15,10 +15,13 @@ export function SplitHeading({
   text,
   variant,
   className,
+  as: Tag = "h2",
 }: {
   text: string;
   variant: "letters" | "words";
   className?: string;
+  /** The heading level; h2 by default (/proto uses h1 for its hero). */
+  as?: "h1" | "h2";
 }) {
   const ref = useRef<HTMLHeadingElement>(null);
 
@@ -47,7 +50,7 @@ export function SplitHeading({
   let i = 0;
 
   return (
-    <h2
+    <Tag
       ref={ref}
       aria-label={text}
       data-variant={variant}
@@ -79,7 +82,7 @@ export function SplitHeading({
           {w < words.length - 1 ? " " : null}
         </span>
       ))}
-    </h2>
+    </Tag>
   );
 }
 
