@@ -1,18 +1,16 @@
 import type { Metadata } from "next";
-import { SplitHeading } from "./split-heading";
-import "./lab.css";
+import { ReplayButton, SplitHeading } from "./split-heading";
+import "./motion.css";
 
 /** Motion test bench. Not linked, not indexed, not in the sitemap. */
 export const metadata: Metadata = {
-  title: "Lab",
+  title: "Motion",
   robots: { index: false, follow: false },
 };
 
 // Copy is lifted verbatim from the home page.
 const LINES = [
   "A software studio for problems that don’t have a product yet.",
-  "Most businesses can describe the problem precisely and cannot buy the answer.",
-  "Judgment × execution",
   "Tell us what isn’t working.",
 ];
 
@@ -22,12 +20,12 @@ const VARIANTS = [
   { id: "V3", variant: "focus", note: "Per letter, centre out: settles from 1.6× scale (a blur-in feel, no filter)." },
 ] as const;
 
-export default function LabPage() {
+export default function MotionPage() {
   return (
-    <main className="mx-auto max-w-5xl px-6 pb-[40vh]">
+    <main className="mo-bench mx-auto max-w-5xl px-6 pb-[40vh]">
       <header className="flex min-h-[60vh] flex-col justify-end pb-16">
         <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">
-          Lab · headline entrances · scroll down
+          Motion · headline entrances · scroll down
         </p>
       </header>
       {VARIANTS.map((v) => (
@@ -46,6 +44,7 @@ export default function LabPage() {
           ))}
         </section>
       ))}
+      <ReplayButton />
     </main>
   );
 }

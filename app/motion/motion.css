@@ -1,0 +1,57 @@
+/* /motion — headline entrance experiments. Transform and opacity only, no
+   will-change (hundreds of spans would each get their own GPU layer). */
+
+.mo-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+.mo-split[data-variant="words"] .mo-word {
+  overflow: clip;
+  padding-bottom: 0.08em;
+  vertical-align: bottom;
+}
+.mo-piece {
+  display: inline-block;
+}
+
+.mo-split[data-variant="letters"] {
+  --from: translateY(0.6em) rotate(6deg);
+}
+.mo-split[data-variant="words"] {
+  --from: translateY(105%);
+}
+.mo-split[data-variant="focus"] {
+  --from: scale(1.6);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Hidden only once JS is ready to reveal it. */
+  .mo-split[data-ready] .mo-piece {
+    opacity: 0;
+    transform: var(--from);
+  }
+  .mo-split[data-ready][data-in] .mo-piece {
+    opacity: 1;
+    transform: none;
+    transition:
+      transform 0.5s cubic-bezier(0.2, 0.7, 0.1, 1),
+      opacity 0.4s ease-out;
+    transition-delay: calc(var(--i) * var(--step));
+  }
+  /* Replay: snap back to the start state with no transition. */
+  .mo-split[data-ready][data-in][data-reset] .mo-piece {
+    opacity: 0;
+    transform: var(--from);
+    transition: none;
+  }
+}
+
+/* Same still background as the public site: the drifting atmosphere would
+   otherwise repaint large blurred gradients every frame under the test. */
+:root:has(.mo-bench) { scroll-behavior: auto; }
+:root:has(.mo-bench) .n2s-atmosphere::before,
+:root:has(.mo-bench) .n2s-atmosphere::after,
+:root:has(.mo-bench) .n2s-atmosphere > .n2s-aurora {
+  animation: none;
+  will-change: auto;
+}
