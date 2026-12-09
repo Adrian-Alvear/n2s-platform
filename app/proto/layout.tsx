@@ -3,6 +3,10 @@ import Link from "next/link";
 import { MotionCursor } from "../motion/cursor";
 import { grotesk } from "../motion/fonts";
 import { LookSwitch } from "../motion/look-switch";
+import { Curtain } from "./curtain";
+import { LayerPanel } from "./layer-panel";
+import { Magnetic } from "./magnetic";
+import { NowStrip } from "./now-strip";
 import "../motion/motion.css";
 import "./proto.css";
 
@@ -16,6 +20,10 @@ import "./proto.css";
  * untouched. The shell reuses the bench's `.mo-bench` scope, so the theme,
  * the cursor and the sculpture's theme sync all work unchanged, and it
  * persists across /proto and /proto/[slug] while the morph runs.
+ *
+ * v2 adds five layers, each switchable from the bottom-left panel
+ * (layers.ts): the travelling sculpture, page transitions, image ripple,
+ * magnetic controls and the [sample] Now strip.
  */
 export const metadata: Metadata = {
   title: "Prototype",
@@ -30,10 +38,19 @@ const NAV = [
 
 export default function ProtoLayout({ children }: { children: React.ReactNode }) {
   return (
-    <main data-look="l1" className={`mo-bench pr-shell ${grotesk.variable}`}>
+    <main
+      data-look="l1"
+      data-l-travel="on"
+      data-l-curtain="on"
+      data-l-ripple="off"
+      data-l-magnetic="on"
+      data-l-now="on"
+      className={`mo-bench pr-shell ${grotesk.variable}`}
+    >
+      <NowStrip />
       <header className="mo-switch fixed top-4 left-4 z-50 flex items-center gap-1 rounded-full px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase">
         {/* The studio name as plain text: the mark is undecided. */}
-        <Link href="/proto" className="mo-switch-btn rounded-full px-3 py-1.5 font-semibold">
+        <Link href="/proto" data-magnetic className="mo-switch-btn rounded-full px-3 py-1.5 font-semibold">
           N2S
         </Link>
         <nav aria-label="Sections" className="hidden gap-1 sm:flex">
@@ -44,8 +61,12 @@ export default function ProtoLayout({ children }: { children: React.ReactNode })
           ))}
         </nav>
       </header>
-      <div className="mx-auto max-w-6xl px-6">{children}</div>
+      <Curtain>
+        <div className="relative z-[1] mx-auto max-w-6xl px-6">{children}</div>
+      </Curtain>
       <LookSwitch />
+      <LayerPanel />
+      <Magnetic />
       <MotionCursor />
     </main>
   );

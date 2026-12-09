@@ -1,6 +1,7 @@
 "use client";
 
 import type { Shot } from "@/lib/content";
+import { Ripple } from "./ripple";
 
 /**
  * The project's real screenshot behind the R1 iris: on hover the circle opens
@@ -51,8 +52,9 @@ export function IrisShot({ shot, title }: { shot: Shot; title: string }) {
           <p className="font-display text-3xl tracking-[-0.01em] md:text-5xl">{title}</p>
         </div>
         <div className="iris-img absolute inset-0">
-          {/* eslint-disable-next-line @next/next/no-img-element -- prototype, fixed-size real screenshot */}
-          <img
+          <Ripple>
+            {/* eslint-disable-next-line @next/next/no-img-element -- prototype, fixed-size real screenshot */}
+            <img
             src={shot.src}
             alt=""
             width={shot.width}
@@ -61,6 +63,7 @@ export function IrisShot({ shot, title }: { shot: Shot; title: string }) {
             decoding="async"
             className="h-full w-full object-cover object-top"
           />
+          </Ripple>
         </div>
       </div>
       {shot.caption && <figcaption className="mt-3 text-sm text-muted">{shot.caption}</figcaption>}

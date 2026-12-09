@@ -46,3 +46,80 @@
   .pr-iris .iris-img { clip-path: none; }
 }
 .mo-bench .pr-iris[data-open] { border-color: var(--mo-accent); }
+
+/* ===========================================================================
+   v2 layers. Each is scoped to its data-l-<key>="on" switch on .pr-shell
+   (layers.ts), so the panel can drop any one of them.
+   =========================================================================== */
+
+/* 1 — travelling sculpture: the fixed world fades in once warm
+   (.mo-sculpture rules in motion.css). Nothing else here. */
+
+/* 2 — page transitions: the new page wipes up over the old, which sinks
+   and dims a little. clip-path on the snapshot plus transform/opacity. */
+/* The old page holds still and dims; the new one wipes up over it, fast
+   at first so no frame is ever blank. */
+::view-transition-group(.pr-curtain) { animation-duration: 650ms; }
+::view-transition-new(.pr-curtain) {
+  animation: pr-wipe-in 650ms cubic-bezier(0.2, 0.7, 0.1, 1) both;
+}
+::view-transition-old(.pr-curtain) {
+  animation: pr-dim-out 650ms ease-out both;
+}
+@keyframes pr-wipe-in {
+  from { clip-path: inset(100% 0 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes pr-dim-out {
+  to { opacity: 0.4; }
+}
+
+/* 4 — micro-interactions (with the magnetic pull in magnetic.tsx). */
+@media (prefers-reduced-motion: no-preference) {
+  .pr-shell[data-l-magnetic="on"] :is(a, button) {
+    transition: scale 160ms cubic-bezier(0.2, 0.8, 0.2, 1), color 0.2s, background-color 0.2s, opacity 0.25s, border-color 0.2s;
+  }
+  .pr-shell[data-l-magnetic="on"] :is(a, button):active { scale: 0.96; }
+}
+/* Underline draws in from the left on hover, leaves to the right. */
+.pr-shell[data-l-magnetic="on"] .pr-ul {
+  position: relative;
+  text-decoration: none;
+}
+.pr-shell[data-l-magnetic="on"] .pr-ul::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.1em;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: right;
+}
+.pr-shell[data-l-magnetic="on"] .pr-ul:is(:hover, :focus-visible)::after {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pr-shell[data-l-magnetic="on"] .pr-ul::after {
+    transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+}
+/* Focus: a soft halo plus the accent ring, hugging pills. */
+.pr-shell[data-l-magnetic="on"] :focus-visible {
+  outline: 2px solid var(--mo-accent);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px color-mix(in oklab, var(--mo-accent) 22%, transparent);
+  border-radius: 999px;
+}
+.pr-shell[data-l-magnetic="on"] .iris-card:focus-visible { border-radius: 0.75rem; }
+
+/* 5 — the Now strip pushes the floating header and theme switch down. */
+.pr-now {
+  background: var(--background);
+  color: var(--foreground);
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+}
+.pr-now-tag { border: 1px solid color-mix(in oklab, var(--foreground) 35%, transparent); }
+.pr-shell[data-l-now="on"] > .mo-switch.fixed:not(.pr-panel) { top: 2.75rem; }

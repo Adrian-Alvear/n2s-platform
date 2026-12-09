@@ -39,7 +39,7 @@ export default async function ProtoProject({ params }: { params: Promise<{ slug:
       <Link
         href="/proto#work"
         transitionTypes={["nav-back"]}
-        className="font-mono text-xs tracking-[0.2em] text-muted uppercase hover:text-current"
+        className="pr-ul font-mono text-xs tracking-[0.2em] text-muted uppercase hover:text-current"
       >
         ← All projects
       </Link>
@@ -64,7 +64,7 @@ export default async function ProtoProject({ params }: { params: Promise<{ slug:
       {p.shot && <IrisShot shot={p.shot} title={p.title} />}
 
       <p className="mt-16">
-        <Link href={`/work/${slug}`} className="underline underline-offset-4">
+        <Link href={`/work/${slug}`} className="pr-ul underline underline-offset-4">
           The full case study
         </Link>
       </p>
