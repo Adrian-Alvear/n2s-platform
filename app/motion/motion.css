@@ -364,3 +364,67 @@
   .mo-kin[data-v="4"] .mo-kin-band { transition: opacity 0.6s 0.2s; }
   .mo-kin[data-v="4"][data-moving] .mo-kin-band { transition: opacity 0.15s; }
 }
+
+/* ---------------------------------------------------------------------------
+   Round 10c — K5 (default): no marquee. Large plane on the right, the name
+   once, big, in the left column aligned to the image's bottom edge; phone:
+   image, then name. Letters drop out / rise in (V1) on a switch only.
+   --------------------------------------------------------------------------- */
+.mo-kin[data-v="5"] {
+  --pt: 130px;
+  --pw: min(62vw, calc((100vh - 190px) * 4 / 3));
+}
+.mo-kin[data-v="5"] .mo-kin-title,
+.mo-kin[data-v="5"] .mo-kin-band,
+.mo-kin[data-v="5"] .mo-kin-meta { display: none; }
+.mo-kin[data-v="5"] .mo-kin-plane {
+  top: var(--pt);
+  left: auto;
+  right: 40px;
+  width: var(--pw);
+  translate: none;
+}
+.mo-kin[data-v="5"] .mo-k5 {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  left: 40px;
+  top: var(--pt);
+  height: calc(var(--pw) * 0.75);
+  width: calc(100vw - var(--pw) - 120px);
+}
+.mo-k5-name { grid-area: 1 / 1; }
+.mo-k5-l { display: inline-block; }
+@media (max-width: 767px) {
+  .mo-kin[data-v="5"] { --pt: 140px; --pw: calc(100vw - 48px); }
+  .mo-kin[data-v="5"] .mo-kin-plane { right: 24px; }
+  .mo-kin[data-v="5"] .mo-k5 {
+    left: 24px;
+    top: calc(var(--pt) + var(--pw) * 0.75 + 20px);
+    height: auto;
+    width: calc(100vw - 48px);
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .mo-k5-sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+/* Reduced motion: only the current name, no drop-out, no rise. */
+.mo-k5-out { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .mo-k5-out { display: inline; }
+  .mo-k5-out .mo-k5-l {
+    animation: mo-k5-drop 0.42s cubic-bezier(0.5, 0, 0.75, 0) both;
+    animation-delay: calc(var(--i) * var(--step) * 0.5);
+  }
+  .mo-k5-in .mo-k5-l {
+    animation: mo-k5-rise 0.5s cubic-bezier(0.2, 0.7, 0.1, 1) both;
+    animation-delay: calc(280ms + var(--i) * var(--step));
+  }
+  .mo-k5-sum { animation: mo-kin-meta 0.6s 0.45s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+}
+@keyframes mo-k5-drop {
+  to { opacity: 0; transform: translateY(0.5em) rotate(-4deg); }
+}
+@keyframes mo-k5-rise {
+  from { opacity: 0; transform: translateY(0.6em) rotate(6deg); }
+}

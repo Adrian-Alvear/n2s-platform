@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
 import type { Warp } from "./warp";
@@ -24,11 +24,45 @@ import type { Warp } from "./warp";
  *  K4 (default, round 10 follow-up): K3's sweep in front during the warp,
  *     and at rest the marquee runs whole in its own band below a smaller
  *     screenshot, never over it. Phone: image, then band.
+ *  K5 (default, round 10c; the marquee is out in every placement): no
+ *     looping type at all. A large screenshot, the name written once and
+ *     big beside it (never on it), number and summary small. On a switch the
+ *     image warps, the old name's letters drop out and the new one rises in
+ *     letter by letter (the V1 entrance).
  */
-const VARIANTS = ["4", "1", "2", "3"] as const;
+const VARIANTS = ["5", "4", "1", "2", "3"] as const;
+
+/** One name split into letters for the K5 drop-out / rise-in. */
+function Letters({ text, mode }: { text: string; mode: "in" | "out" }) {
+  const words = text.split(" ");
+  const count = text.replace(/ /g, "").length;
+  const step = 400 / Math.max(count - 1, 1);
+  let n = 0;
+  return (
+    <span
+      aria-hidden="true"
+      className={`mo-k5-name mo-k5-${mode}`}
+      style={{ "--step": `${step.toFixed(1)}ms` } as React.CSSProperties}
+    >
+      {words.map((w, wi) => (
+        <Fragment key={wi}>
+          <span className="whitespace-nowrap">
+            {[...w].map((ch, c) => (
+              <span key={c} className="mo-k5-l" style={{ "--i": n++ } as React.CSSProperties}>
+                {ch}
+              </span>
+            ))}
+          </span>
+          {wi < words.length - 1 ? " " : null}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
 type Variant = (typeof VARIANTS)[number];
 export function Kinetic({ projects }: { projects: Project[] }) {
   const [i, setI] = useState(0);
+  const [prev, setPrev] = useState(-1);
   const [ready, setReady] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const warp = useRef<Warp | null>(null);
@@ -39,7 +73,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "4";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "5";
 
   useEffect(() => {
     const el = canvas.current;
@@ -71,6 +105,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
       const prev = at.current;
       const next = (prev + dir + projects.length) % projects.length;
       at.current = next;
+      setPrev(prev);
       setI(next);
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
       // K3: the big type runs only while the transition plays.
@@ -179,6 +214,26 @@ export function Kinetic({ projects }: { projects: Project[] }) {
               {t}
             </span>
           ))}
+        </div>
+      </div>
+
+      <div className="mo-k5 absolute hidden">
+        <p className="font-mono text-xs text-muted">
+          {String(i + 1).padStart(2, "0")} / {String(projects.length).padStart(2, "0")}
+        </p>
+        <div>
+          <h1
+            aria-label={p.title}
+            className="font-display grid text-[12vw] leading-[0.95] tracking-[-0.03em] md:text-[min(5.6vw,6rem)]"
+          >
+            {prev >= 0 && prev !== i && (
+              <Letters key={`out-${prev}-${i}`} text={projects[prev]!.title} mode="out" />
+            )}
+            <Letters key={`in-${i}`} text={p.title} mode="in" />
+          </h1>
+          <p key={`s-${p.slug}`} className="mo-k5-sum mt-4 max-w-sm text-sm leading-relaxed text-muted">
+            {p.summary}
+          </p>
         </div>
       </div>
 
