@@ -1,0 +1,70 @@
+/* /lab — headline entrance experiments. Transform and opacity only. */
+
+.lab-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+.lab-split[data-variant="words"] .lab-word {
+  overflow: clip;
+  padding-bottom: 0.08em;
+  vertical-align: bottom;
+}
+.lab-piece {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+
+/* Start states per variant. */
+.lab-split[data-variant="letters"] {
+  --from: translateY(0.6em) rotate(6deg);
+  --step: 22ms;
+}
+.lab-split[data-variant="words"] {
+  --from: translateY(105%);
+  --step: 70ms;
+}
+.lab-split[data-variant="focus"] {
+  --from: scale(1.6);
+  --step: 28ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Scroll-driven: each piece's range starts a little later than the last. */
+  @supports (animation-timeline: view()) {
+    .lab-piece {
+      animation: lab-in linear both;
+      animation-timeline: view();
+      animation-range: entry calc(20% + min(var(--i) * 1.6%, 45%))
+        entry calc(85% + min(var(--i) * 1.6%, 45%));
+    }
+    .lab-split[data-variant="words"] .lab-piece {
+      animation-range: entry calc(20% + min(var(--i) * 6%, 50%))
+        entry calc(80% + min(var(--i) * 6%, 50%));
+    }
+  }
+
+  /* Fallback: IntersectionObserver sets data-in, a transition plays once. */
+  .lab-split[data-ready] .lab-piece {
+    opacity: 0;
+    transform: var(--from);
+    transition:
+      transform 0.8s cubic-bezier(0.2, 0.7, 0.1, 1),
+      opacity 0.6s ease-out;
+    transition-delay: calc(var(--i) * var(--step));
+  }
+  .lab-split[data-ready][data-in] .lab-piece {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes lab-in {
+  from {
+    opacity: 0;
+    transform: var(--from);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

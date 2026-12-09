@@ -1,10 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /** The Lab became Work (docs/tasks/polish-v2.md). Old links keep working. */
+  /** The Lab became Work (docs/tasks/polish-v2.md). Old case-study links keep
+   *  working; /lab itself is now a noindex motion test bench. */
   async redirects() {
     return [
-      { source: "/lab", destination: "/work", permanent: true },
       { source: "/lab/:slug", destination: "/work/:slug", permanent: true },
     ];
   },
