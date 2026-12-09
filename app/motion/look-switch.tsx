@@ -3,21 +3,20 @@
 import { useEffect } from "react";
 
 /**
- * Look and headline-font toggles for /motion (round 3). They only set
- * data-look / data-font on the bench's <main>; motion.css does the rest, and
- * only for this page. The choice persists in localStorage when it can.
+ * Dark / Light toggle for /motion. It only sets data-look on the bench's
+ * <main>; motion.css does the rest, and only for this page. The choice
+ * persists in localStorage when it can.
+ *
+ * Round 3 verdict (Adrian): L1 "dark studio" and L2 "off-white editorial"
+ * are kept as a dark/light pair, with F1 (Inter Tight) as the headline font.
+ * L3 (bold acid-lime accent) and F2 (Instrument Serif headlines) were dropped.
  */
 const LOOKS = [
-  { id: "l1", label: "L1", title: "Dark studio" },
-  { id: "l2", label: "L2", title: "Off-white editorial" },
-  { id: "l3", label: "L3", title: "Bold accent" },
+  { id: "l1", label: "Dark", title: "L1 — dark studio" },
+  { id: "l2", label: "Light", title: "L2 — off-white editorial" },
 ] as const;
-const FONTS = [
-  { id: "f1", label: "F1", title: "Grotesk (Inter Tight)" },
-  { id: "f2", label: "F2", title: "Serif (Instrument Serif)" },
-] as const;
-type Key = "look" | "font";
-const STORE = { look: "n2s-motion-look", font: "n2s-motion-font" };
+type Key = "look";
+const STORE = { look: "n2s-motion-look" };
 
 function apply(key: Key, value: string) {
   const main = document.querySelector<HTMLElement>(".mo-bench");
@@ -39,18 +38,15 @@ function choose(key: Key, value: string) {
 
 export function LookSwitch() {
   useEffect(() => {
-    for (const key of ["look", "font"] as const) {
-      try {
-        const saved = localStorage.getItem(STORE[key]);
-        const valid = (key === "look" ? LOOKS : FONTS).some((o) => o.id === saved);
-        if (saved && valid) apply(key, saved);
-      } catch {
-        /* ignore */
-      }
+    try {
+      const saved = localStorage.getItem(STORE.look);
+      if (saved && LOOKS.some((o) => o.id === saved)) apply("look", saved);
+    } catch {
+      /* ignore */
     }
   }, []);
 
-  const group = (key: Key, options: typeof LOOKS | typeof FONTS, label: string, initial: string) => (
+  const group = (key: Key, options: typeof LOOKS, label: string, initial: string) => (
     <div role="group" aria-label={label} className="flex gap-1">
       {options.map((o) => (
         <button
@@ -71,9 +67,7 @@ export function LookSwitch() {
 
   return (
     <div className="mo-switch fixed top-4 right-4 z-50 flex items-center gap-3 rounded-full px-3 py-2 font-mono text-xs tracking-[0.15em] uppercase">
-      {group("look", LOOKS, "Look", "l1")}
-      <span aria-hidden="true" className="mo-switch-sep h-4 w-px" />
-      {group("font", FONTS, "Headline font", "f1")}
+      {group("look", LOOKS, "Theme", "l1")}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { WORK } from "@/lib/work-data";
 import { grotesk } from "./fonts";
 import { IrisCards, type IrisItem } from "./iris-cards";
 import { LookSwitch } from "./look-switch";
+import { SculptureSection } from "./sculpture-section";
 import { ReplayButton, SplitHeading } from "./split-heading";
 import "./motion.css";
 
@@ -37,11 +38,12 @@ const IRIS: IrisItem[] = publicWork(WORK)
 
 // Round 2 verdict (Adrian): R1 (iris grows from the cursor point) is kept;
 // R2 (from the centre, image settling 1.1× → 1×) was dropped.
-// Round 3: the look — L1/L2/L3 and headline fonts F1/F2 (look-switch.tsx).
+// Round 3 verdict: L1 + L2 kept as a Dark / Light pair, F1 grotesk headlines;
+// L3 and F2 dropped (look-switch.tsx).
 
 export default function MotionPage() {
   return (
-    <main data-look="l1" data-font="f1" className={`mo-bench ${grotesk.variable} mx-auto max-w-5xl px-6 pb-[40vh]`}>
+    <main data-look="l1" className={`mo-bench ${grotesk.variable} mx-auto max-w-5xl px-6 pb-[40vh]`}>
       <header className="flex min-h-[60vh] flex-col justify-end pb-16">
         <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">
           Motion · headline entrances · scroll down
@@ -69,6 +71,7 @@ export default function MotionPage() {
         </p>
         <IrisCards items={IRIS} />
       </section>
+      <SculptureSection />
       <LookSwitch />
       <ReplayButton />
     </main>
