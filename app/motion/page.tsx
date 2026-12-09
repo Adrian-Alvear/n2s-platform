@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { publicWork } from "@/lib/content";
 import { WORK } from "@/lib/work-data";
+import { grotesk } from "./fonts";
 import { IrisCards, type IrisItem } from "./iris-cards";
+import { LookSwitch } from "./look-switch";
 import { ReplayButton, SplitHeading } from "./split-heading";
 import "./motion.css";
 
@@ -33,21 +35,20 @@ const IRIS: IrisItem[] = publicWork(WORK)
     return { slug: w.slug, title: w.title, summary: w.summary, ...shot };
   });
 
-const IRIS_VARIANTS = [
-  { id: "R1", variant: "cursor", note: "Iris opens from the cursor point and closes back into it." },
-  { id: "R2", variant: "centre", note: "Iris opens from the centre; the image settles from 1.1× to 1×." },
-] as const;
+// Round 2 verdict (Adrian): R1 (iris grows from the cursor point) is kept;
+// R2 (from the centre, image settling 1.1× → 1×) was dropped.
+// Round 3: the look — L1/L2/L3 and headline fonts F1/F2 (look-switch.tsx).
 
 export default function MotionPage() {
   return (
-    <main className="mo-bench mx-auto max-w-5xl px-6 pb-[40vh]">
+    <main data-look="l1" data-font="f1" className={`mo-bench ${grotesk.variable} mx-auto max-w-5xl px-6 pb-[40vh]`}>
       <header className="flex min-h-[60vh] flex-col justify-end pb-16">
         <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">
           Motion · headline entrances · scroll down
         </p>
       </header>
       {VARIANTS.map((v) => (
-        <section key={v.id} className="border-t border-white/10 py-24">
+        <section key={v.id} className="border-t border-current/15 py-24">
           <p className="font-mono text-xs tracking-[0.2em] text-muted uppercase">
             {v.id} — {v.note}
           </p>
@@ -62,14 +63,13 @@ export default function MotionPage() {
           ))}
         </section>
       ))}
-      {IRIS_VARIANTS.map((v) => (
-        <section key={v.id} className="border-t border-white/10 py-24">
-          <p className="mb-10 font-mono text-xs tracking-[0.2em] text-muted uppercase">
-            {v.id} — {v.note} Hover or tab to a card.
-          </p>
-          <IrisCards items={IRIS} variant={v.variant} />
-        </section>
-      ))}
+      <section className="border-t border-current/15 py-24">
+        <p className="mb-10 font-mono text-xs tracking-[0.2em] text-muted uppercase">
+          R1 — Iris opens from the cursor point and closes back into it. Hover or tab to a card.
+        </p>
+        <IrisCards items={IRIS} />
+      </section>
+      <LookSwitch />
       <ReplayButton />
     </main>
   );

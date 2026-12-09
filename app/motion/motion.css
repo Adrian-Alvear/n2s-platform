@@ -53,24 +53,99 @@
   will-change: auto;
 }
 
-/* Round 2 — iris reveal on hover/focus. clip-path and transform only. */
+/* Round 2 — iris reveal on hover/focus (R1 kept). clip-path only. */
 .iris-img {
   clip-path: circle(0% at var(--x, 50%) var(--y, 50%));
 }
 .iris-card[data-open] .iris-img {
   clip-path: circle(150% at var(--x, 50%) var(--y, 50%));
 }
-.iris-card[data-iris="centre"] .iris-img img {
-  transform: scale(1.1);
-}
-.iris-card[data-iris="centre"][data-open] .iris-img img {
-  transform: none;
-}
 @media (prefers-reduced-motion: no-preference) {
   .iris-img {
     transition: clip-path 0.7s cubic-bezier(0.65, 0, 0.35, 1);
   }
-  .iris-card[data-iris="centre"] .iris-img img {
-    transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.1, 1);
-  }
 }
+
+/* ---------------------------------------------------------------------------
+   Round 3 — the look. Scoped to this page through :has(.mo-bench), so the
+   real site's theme is untouched. Static backgrounds only: no gradients that
+   move, no blur. Contrast pairs (WCAG, normal text):
+     L1  #ece8df on #0e0e0c 15.8:1 · muted #a39e93 7.2:1 · accent #c9a46e 8.3:1
+     L2  #141412 on #f2efe8 16.1:1 · muted #57534b 6.7:1
+     L3  #f4f4ef on #0b0b0a 17.8:1 · muted #a8a8a0 8.2:1 · accent #c6ff3d 16.7:1
+   --------------------------------------------------------------------------- */
+:root:has(.mo-bench) .n2s-atmosphere { display: none; }
+
+:root:has(.mo-bench[data-look="l1"]) {
+  color-scheme: dark;
+  --background: #0e0e0c;
+  --foreground: #ece8df;
+  --muted: #a39e93;
+  --mo-accent: #c9a46e;
+}
+:root:has(.mo-bench[data-look="l2"]) {
+  color-scheme: light;
+  --background: #f2efe8;
+  --foreground: #141412;
+  --muted: #57534b;
+  --mo-accent: #141412;
+}
+:root:has(.mo-bench[data-look="l3"]) {
+  color-scheme: dark;
+  --background: #0b0b0a;
+  --foreground: #f4f4ef;
+  --muted: #a8a8a0;
+  --mo-accent: #c6ff3d;
+}
+
+/* L1: still film grain (the site's static noise tile, a little stronger). */
+:root:has(.mo-bench[data-look="l1"]) .n2s-grain::after {
+  opacity: 0.25;
+  mix-blend-mode: normal;
+}
+:root:has(.mo-bench:not([data-look="l1"])) .n2s-grain::after { display: none; }
+
+/* L2: a thin hairline grid printed on the paper. Scrolls with the page
+   (background-attachment: fixed would repaint on every scroll). */
+:root:has(.mo-bench[data-look="l2"]) body {
+  background-image:
+    linear-gradient(to right, rgb(20 20 18 / 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(20 20 18 / 0.07) 1px, transparent 1px);
+  background-size: 120px 120px;
+}
+
+/* L3: the signature colour on headlines, hover states and the cursor. */
+.mo-bench[data-look="l3"] .mo-split,
+.mo-bench[data-look="l3"] .iris-card h3 { color: var(--mo-accent); }
+:root:has(.mo-bench[data-look="l3"]) body {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23c6ff3d'/%3E%3C/svg%3E") 8 8, auto;
+}
+:root:has(.mo-bench[data-look="l3"]) a,
+:root:has(.mo-bench[data-look="l3"]) button {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28'%3E%3Ccircle cx='14' cy='14' r='12' fill='none' stroke='%23c6ff3d' stroke-width='2'/%3E%3Ccircle cx='14' cy='14' r='3' fill='%23c6ff3d'/%3E%3C/svg%3E") 14 14, pointer;
+}
+
+/* Shared: accent on hover and focus, the look's own selection colour. */
+.mo-bench .iris-card { transition: border-color 0.2s; }
+.mo-bench .iris-card[data-open] { border-color: var(--mo-accent); }
+.mo-bench :focus-visible { outline: 2px solid var(--mo-accent); outline-offset: 3px; }
+.mo-bench ::selection { background: var(--mo-accent); color: var(--background); }
+
+/* Headline fonts. F2 is the site's own serif; F1 the grotesk. */
+.mo-bench[data-font="f1"] .font-display {
+  font-family: var(--mo-grotesk), ui-sans-serif, system-ui, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+.mo-bench[data-font="f2"] .font-display { font-family: var(--font-display), ui-serif, serif; }
+
+/* The switcher and Replay pick up the look. */
+.mo-switch,
+.mo-bench > button {
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid color-mix(in oklab, var(--foreground) 25%, transparent);
+}
+.mo-switch-sep { background: color-mix(in oklab, var(--foreground) 25%, transparent); }
+.mo-switch-btn:hover { color: var(--mo-accent); }
+.mo-switch-btn[aria-pressed="true"] { background: var(--foreground); color: var(--background); }

@@ -7,10 +7,9 @@ import Link from "next/link";
  *
  * The screenshot sits on top of the card, clipped to a circle of radius 0.
  * Hover or focus grows the circle to cover the card; leaving shrinks it.
- * R1 opens from where the pointer came in and closes back to that point;
- * R2 opens from the centre while the image settles from 1.1× to 1×.
- * Keyboard focus opens from the centre in both. Only clip-path and transform
- * animate; nothing carries will-change.
+ * It opens from where the pointer came in and closes back to that point
+ * (R1, kept after round 2). Keyboard focus opens from the centre. Only
+ * clip-path animates; nothing carries will-change.
  */
 export type IrisItem = {
   slug: string;
@@ -40,7 +39,6 @@ function open(el: HTMLElement, x: string, y: string) {
 
 function onEnter(e: React.PointerEvent<HTMLAnchorElement>) {
   const el = e.currentTarget;
-  if (el.dataset.iris !== "cursor") return open(el, "50%", "50%");
   const r = el.getBoundingClientRect();
   open(
     el,
@@ -63,14 +61,13 @@ function onBlur(e: React.FocusEvent<HTMLAnchorElement>) {
   if (!e.currentTarget.matches(":hover")) delete e.currentTarget.dataset.open;
 }
 
-export function IrisCards({ items, variant }: { items: IrisItem[]; variant: "cursor" | "centre" }) {
+export function IrisCards({ items }: { items: IrisItem[] }) {
   return (
     <div className="grid gap-6 md:grid-cols-3">
       {items.map((w) => (
         <Link
           key={w.slug}
           href={`/work/${w.slug}`}
-          data-iris={variant}
           className="iris-card relative block aspect-[4/3] overflow-hidden rounded-xl border border-current/15"
           onPointerEnter={onEnter}
           onPointerLeave={onLeave}
