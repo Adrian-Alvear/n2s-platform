@@ -7,8 +7,8 @@ import { whenScrollIdle } from "./scroll-idle";
 /**
  * Round 4 — a 3D accent: an abstract sculpture (S1 ribbon, S2 slabs, S3
  * blob) tilting toward the cursor and turning with scroll. Not the N2S
- * mark: the logo is undecided (round 4b). D1 matte clay, D2 cheap glass
- * (env-map refraction, no transmission pass, no post-processing).
+ * mark: the logo is undecided (round 4b). Materials and combos (round 5)
+ * are listed in FINISHES; how each is built is in sculpture-canvas.tsx.
  *
  * three.js and fiber are not in /motion's first load: the canvas module is
  * imported once this section comes within 1.5 viewports and the page has
@@ -19,8 +19,34 @@ const SculptureCanvas = dynamic(() => import("./sculpture-canvas"), {
   ssr: false,
 });
 
-export type Finish = "clay" | "glass";
+export type Finish =
+  | "clay"
+  | "glass"
+  | "pearl"
+  | "chrome"
+  | "irid"
+  | "particles"
+  | "chromeGrain"
+  | "particlesClay";
 export type Shape = "ribbon" | "slabs" | "blob";
+
+/** Materials and combos, with a perf tag. Measured on a production build
+ *  (desktop, real GPU; phone 390 px at 4x CPU throttle): every option had
+ *  0 long tasks while scrolling and held 60 fps while the cursor moved the
+ *  object, because all programs compile in scroll pauses. The tag ranks
+ *  per-frame GPU cost from the shader: "light" = Lambert / Phong / matcap
+ *  class; "medium" = the Physical iridescence shader or 12k blended points.
+ *  Numbers are in the round-5 commit message. */
+const FINISHES: { id: Finish; label: string; perf: string }[] = [
+  { id: "clay", label: "D1 Clay", perf: "light" },
+  { id: "glass", label: "D2 Glass", perf: "light" },
+  { id: "pearl", label: "M3 Pearl", perf: "light" },
+  { id: "chrome", label: "M4 Chrome", perf: "light" },
+  { id: "irid", label: "M5 Iridescent", perf: "medium" },
+  { id: "particles", label: "M6 Particles", perf: "medium" },
+  { id: "chromeGrain", label: "C1 Chrome + grain", perf: "light" },
+  { id: "particlesClay", label: "C2 Particles → clay", perf: "medium" },
+];
 export type Theme = "dark" | "light";
 
 function subscribeLook(cb: () => void) {
@@ -101,22 +127,20 @@ export function SculptureSection() {
           <div
             role="group"
             aria-label="Material"
-            className="mo-switch flex gap-1 rounded-full px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase"
+            className="mo-switch flex flex-wrap gap-1 rounded-3xl px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase"
           >
-            {(
-              [
-                ["clay", "D1 Clay"],
-                ["glass", "D2 Glass"],
-              ] as const
-            ).map(([id, label]) => (
+            {FINISHES.map((f) => (
               <button
-                key={id}
+                key={f.id}
                 type="button"
-                aria-pressed={finish === id}
-                onClick={() => setFinish(id)}
+                aria-pressed={finish === f.id}
+                onClick={() => setFinish(f.id)}
                 className="mo-switch-btn rounded-full px-3 py-1.5"
               >
-                {label}
+                {f.label}
+                <span className="ml-1.5 text-[0.6rem] tracking-normal normal-case opacity-70">
+                  {f.perf}
+                </span>
               </button>
             ))}
           </div>

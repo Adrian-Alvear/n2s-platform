@@ -6,63 +6,55 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { whenScrollIdle } from "./scroll-idle";
+import {
+  fullScreenTriangle,
+  grainMaterial,
+  particleMaterial,
+  pearlMatcap,
+  sampleParticles,
+  studio,
+} from "./sculpture-materials";
 import type { Finish, Shape, Theme } from "./sculpture-section";
 
 /**
  * Abstract sculptures, deliberately not the N2S mark: the logo is undecided.
- * Loaded only by sculpture-section.tsx, through next/dynamic. Perf rules
- * (the film's lesson, docs/perf.md): frameloop "demand" so nothing renders
- * unless the pointer, scroll or an easing step asks; DPR capped at 1.5;
- * both materials compiled before the canvas fades in; no post-processing;
- * input ignored while the section is off screen.
+ * Loaded only by sculpture-section.tsx, through next/dynamic.
  *
- * No PMREM / RoomEnvironment: generating them compiled extra shaders and
- * cost a ~260 ms task as the section arrived. The clay is lit by plain
- * lights; the glass refracts a tiny studio drawn with the 2D canvas API
- * (no shader at all), one per theme.
+ * Perf rules (the film's lesson, docs/perf.md): frameloop "demand" so
+ * nothing renders unless the pointer, scroll or an easing step asks; DPR
+ * capped at 1.5; EVERY material (and the particles) compiled together at the
+ * first scroll pause, before the canvas fades in, so switching material or
+ * shape never compiles; no post-processing; input ignored off screen.
+ *
+ * Materials (round 5): clay (Lambert), glass (Phong + refraction cube),
+ * pearl (matcap), chrome (Phong + reflection cube: a mirror finish),
+ * iridescent (Physical iridescence, no transmission, lit by the studio
+ * lights), particles (one uniform, all motion in the vertex shader). Combos:
+ * chrome + grain (static noise drawn last, in WebGL), particles → clay (points
+ * assemble, then the clay surface fades in).
+ *
+ * Measured, not guessed: a PMREM environment for a metalness-1 Standard
+ * chrome cost a ~240 ms task, and compiling all programs in one go another
+ * ~290 ms. So chrome reflects the canvas studio cube directly (no PMREM),
+ * and the warm-up compiles one material per scroll pause.
  */
 const COLORS = {
-  dark: { clay: "#a29a8c", glass: "#2a2926", key: 2.0 },
-  light: { clay: "#d2cabb", glass: "#d6d0c5", key: 2.4 },
+  dark: { clay: "#a29a8c", glass: "#2a2926", chrome: "#3a3936", irid: "#6f6b66", dots: "#ece6da", key: 2.0 },
+  light: { clay: "#d2cabb", glass: "#d6d0c5", chrome: "#cfcac1", irid: "#d8d3ca", dots: "#2a2824", key: 2.4 },
 } as const;
 
-/** A studio cube for fake refraction: a soft vertical gradient with bright
- *  softbox strips (and dark ones on light), drawn once per theme. */
-function studio(theme: Theme): THREE.CubeTexture {
-  const size = 128;
-  const faces = Array.from({ length: 6 }, (_, i) => {
-    const c = document.createElement("canvas");
-    c.width = c.height = size;
-    const g = c.getContext("2d")!;
-    const grad = g.createLinearGradient(0, 0, 0, size);
-    if (theme === "dark") {
-      grad.addColorStop(0, "#5a564f");
-      grad.addColorStop(1, "#141311");
-    } else {
-      grad.addColorStop(0, "#fbf9f4");
-      grad.addColorStop(1, "#b7b0a3");
-    }
-    g.fillStyle = grad;
-    g.fillRect(0, 0, size, size);
-    if (i === 2) {
-      // Top face: one big softbox.
-      g.fillStyle = "#ffffff";
-      g.fillRect(size * 0.2, size * 0.2, size * 0.6, size * 0.6);
-    } else if (i !== 3) {
-      // Side faces: two strips, offset per face so the streaks differ.
-      g.fillStyle = "#fffdf8";
-      g.fillRect(size * (0.12 + i * 0.09), 0, size * 0.08, size);
-      g.fillStyle = theme === "dark" ? "#d8d2c6" : "#3a3833";
-      g.fillRect(size * (0.62 - i * 0.05), 0, size * 0.05, size);
-    }
-    return c;
-  });
-  const t = new THREE.CubeTexture(faces);
-  t.mapping = THREE.CubeRefractionMapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.needsUpdate = true;
-  return t;
-}
+type Surface = "clay" | "glass" | "pearl" | "chrome" | "irid" | "clayFade";
+const SURFACE: Record<Finish, Surface | null> = {
+  clay: "clay",
+  glass: "glass",
+  pearl: "pearl",
+  chrome: "chrome",
+  irid: "irid",
+  particles: null,
+  chromeGrain: "chrome",
+  particlesClay: "clayFade",
+};
+const usesPoints = (f: Finish) => f === "particles" || f === "particlesClay";
 
 /** Scale a geometry so its bounding sphere has radius r, centred. */
 function fit(g: THREE.BufferGeometry, r: number) {
@@ -122,6 +114,22 @@ const SHAPES: Record<Shape, () => THREE.BufferGeometry> = {
   },
 };
 
+/** Per-frame writes, kept outside the component (three objects are mutable
+ *  by design; React's immutability lint can't see that). */
+function drive(
+  dots: THREE.ShaderMaterial,
+  clayFade: THREE.MeshLambertMaterial,
+  form: number,
+  scale: number,
+  fade: number,
+) {
+  const u = dots.uniforms;
+  u.uForm!.value = form;
+  u.uScale!.value = scale;
+  u.uAlpha!.value = 1 - 0.9 * fade;
+  clayFade.opacity = fade;
+}
+
 const reduced = () =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -138,103 +146,173 @@ function Sculpture({
 }) {
   const { gl, scene, camera, invalidate } = useThree();
   const group = useRef<THREE.Group>(null);
-  const clayMesh = useRef<THREE.Mesh>(null);
-  const glassMesh = useRef<THREE.Mesh>(null);
+  const surface = useRef<THREE.Mesh>(null);
+  const dots = useRef<THREE.Points>(null);
+  const grain = useRef<THREE.Mesh>(null);
+  const [triangle] = useState(fullScreenTriangle);
+  const warmGroup = useRef<THREE.Group>(null);
   const keyLight = useRef<THREE.DirectionalLight>(null);
   const warm = useRef(false);
 
-  // Geometries are cached per shape; switching shape reuses both
-  // materials, so it compiles nothing new.
-  const [cache] = useState(() => new Map<Shape, THREE.BufferGeometry>());
+  // Geometry and its particle sampling are cached per shape.
+  const [cache] = useState(() => ({
+    mesh: new Map<Shape, THREE.BufferGeometry>(),
+    points: new Map<Shape, THREE.BufferGeometry>(),
+  }));
   const geometry = useMemo(() => {
-    let g = cache.get(shape);
+    let g = cache.mesh.get(shape);
     if (!g) {
       g = SHAPES[shape]();
-      cache.set(shape, g);
+      cache.mesh.set(shape, g);
     }
     return g;
   }, [cache, shape]);
+  const pointsGeometry = useMemo(() => {
+    let g = cache.points.get(shape);
+    if (!g) {
+      g = sampleParticles(geometry);
+      cache.points.set(shape, g);
+    }
+    return g;
+  }, [cache, shape, geometry]);
   useEffect(() => {
     invalidate();
   }, [geometry, invalidate]);
 
-  const envs = useMemo(() => ({ dark: studio("dark"), light: studio("light") }), []);
-
-  const clay = useMemo(
-    // Lambert, not Standard: same matte read, and a far smaller shader to
-    // compile (Standard alone cost a ~160 ms task here).
-    () => new THREE.MeshLambertMaterial(),
+  const textures = useMemo(
+    () => ({
+      refract: { dark: studio("dark", THREE.CubeRefractionMapping), light: studio("light", THREE.CubeRefractionMapping) },
+      reflect: { dark: studio("dark", THREE.CubeReflectionMapping), light: studio("light", THREE.CubeReflectionMapping) },
+      pearl: pearlMatcap(),
+    }),
     [],
   );
-  const glass = useMemo(
-    () =>
-      new THREE.MeshPhongMaterial({
-        envMap: envs.dark,
+
+  const mats = useMemo(
+    () => ({
+      // Lambert, not Standard, for clay: same matte read, far smaller shader.
+      clay: new THREE.MeshLambertMaterial(),
+      clayFade: new THREE.MeshLambertMaterial({ transparent: true, opacity: 0 }),
+      glass: new THREE.MeshPhongMaterial({
+        envMap: textures.refract.dark,
         refractionRatio: 0.8,
         reflectivity: 0.9,
         combine: THREE.MixOperation,
         shininess: 140,
         specular: new THREE.Color("#ffffff"),
       }),
-    [envs],
+      pearl: new THREE.MeshMatcapMaterial({ matcap: textures.pearl }),
+      // A mirror: the reflected studio dominates (reflectivity 1), the dark
+      // base colour only shows where the cube is dark.
+      chrome: new THREE.MeshPhongMaterial({
+        envMap: textures.reflect.dark,
+        combine: THREE.MixOperation,
+        reflectivity: 0.92,
+        shininess: 220,
+        specular: new THREE.Color("#ffffff"),
+      }),
+      irid: new THREE.MeshPhysicalMaterial({
+        metalness: 0.35,
+        roughness: 0.3,
+        iridescence: 1,
+        iridescenceIOR: 1.3,
+        iridescenceThicknessRange: [120, 720],
+        clearcoat: 0.6,
+        clearcoatRoughness: 0.1,
+      }),
+      dots: particleMaterial(),
+      grain: grainMaterial(),
+    }),
+    [textures],
   );
 
   useEffect(
     () => () => {
-      cache.forEach((g) => g.dispose());
-      clay.dispose();
-      glass.dispose();
-      envs.dark.dispose();
-      envs.light.dispose();
+      cache.mesh.forEach((g) => g.dispose());
+      cache.points.forEach((g) => g.dispose());
+      triangle.dispose();
+      Object.values(mats).forEach((m) => m.dispose());
+      textures.refract.dark.dispose();
+      textures.refract.light.dispose();
+      textures.reflect.dark.dispose();
+      textures.reflect.light.dispose();
+      textures.pearl.dispose();
     },
-    [cache, clay, glass, envs],
+    [cache, mats, textures, triangle],
   );
 
-  // Theme colours.
+  // Theme colours and studio cubes.
   useEffect(() => {
-    clay.color.set(COLORS[theme].clay);
-    glass.color.set(COLORS[theme].glass);
-    glass.setValues({ envMap: envs[theme] });
-    if (keyLight.current) keyLight.current.intensity = COLORS[theme].key;
+    const c = COLORS[theme];
+    mats.clay.color.set(c.clay);
+    mats.clayFade.color.set(c.clay);
+    mats.glass.color.set(c.glass);
+    mats.glass.setValues({ envMap: textures.refract[theme] });
+    mats.chrome.color.set(c.chrome);
+    mats.chrome.setValues({ envMap: textures.reflect[theme] });
+    mats.irid.color.set(c.irid);
+    (mats.dots.uniforms.uColor!.value as THREE.Color).set(c.dots);
+    if (keyLight.current) keyLight.current.intensity = c.key;
     invalidate();
-  }, [theme, clay, glass, envs, invalidate]);
+  }, [theme, mats, textures, invalidate]);
 
-  // Warm-up: compile both programs before anything is shown, then fade in
-  // only once a frame has actually rendered (flag read in useFrame).
+  // Eased pose and particle form; targets come from input below.
+  const target = useRef({ x: 0, y: 0, spin: 0, form: 1 });
+  const current = useRef({ x: 0, y: 0, spin: 0, form: 1 });
+
+  // Which object shows: the surface mesh with the finish's material, the
+  // points, or both (particles → clay).
+  const show = () => {
+    if (!warm.current || !surface.current || !dots.current || !grain.current) return;
+    grain.current.visible = finish === "chromeGrain";
+    const s = SURFACE[finish];
+    surface.current.material = s ? mats[s] : mats.clay;
+    surface.current.visible = !!s && s !== "clayFade";
+    dots.current.visible = usesPoints(finish);
+    current.current.form = -1; // force the form uniforms to refresh
+    invalidate();
+  };
+  useEffect(show);
+
+  // Warm-up: each material (and the points) is compiled on its own, each
+  // in its own scroll pause, so no single blocking step is long and none
+  // starts mid-scroll. The canvas fades in once all are done and a frame
+  // has actually rendered.
   const firstFrame = useRef(false);
   useEffect(() => {
-    const a = clayMesh.current;
-    const b = glassMesh.current;
-    if (!a || !b || warm.current) return;
-    // Compiling can still block this GPU stack for ~150 ms: wait for a
-    // scroll pause so the stall is invisible.
-    return whenScrollIdle(() => {
-      warm.current = true;
-      a.visible = b.visible = true;
-      gl.compileAsync(scene, camera).then(() => {
-        a.visible = finish === "clay";
-        b.visible = finish === "glass";
-        firstFrame.current = true;
-        invalidate();
+    const wg = warmGroup.current;
+    if (!wg || warm.current) return;
+    let cancelled = false;
+    let cancelIdle = () => {};
+    const pause = () =>
+      new Promise<void>((r) => {
+        cancelIdle = whenScrollIdle(r);
       });
-    });
-    // Runs once: later finish changes are handled below.
+    (async () => {
+      for (const obj of [...wg.children]) {
+        await pause();
+        if (cancelled) return;
+        obj.visible = true;
+        await gl.compileAsync(obj, camera, scene);
+        obj.visible = false;
+      }
+      if (cancelled) return;
+      warm.current = true;
+      firstFrame.current = true;
+      show();
+    })();
+    return () => {
+      cancelled = true;
+      cancelIdle();
+    };
+    // Runs once; later changes are handled by show().
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Input → targets (refs declared above). Easing happens in useFrame,
+  // which re-requests frames only until everything has settled.
   useEffect(() => {
-    if (!warm.current || !clayMesh.current || !glassMesh.current) return;
-    clayMesh.current.visible = finish === "clay";
-    glassMesh.current.visible = finish === "glass";
-    invalidate();
-  }, [finish, invalidate]);
-
-  // Input → targets. Easing happens in useFrame, which re-requests frames
-  // only until the object has settled.
-  const target = useRef({ x: 0, y: 0, spin: 0 });
-  const current = useRef({ x: 0, y: 0, spin: 0 });
-  useEffect(() => {
-    if (reduced()) return; // a static pose
+    if (reduced()) return; // a static pose, particles formed
     const host = gl.domElement.parentElement!;
     let visible = false;
     const io = new IntersectionObserver(([e]) => {
@@ -252,6 +330,9 @@ function Sculpture({
       const r = host.getBoundingClientRect();
       const p = Math.min(1, Math.max(0, (innerHeight - r.top) / (innerHeight + r.height)));
       target.current.spin = (p - 0.5) * Math.PI * 1.2;
+      // Formed when the section's centre is near the viewport's centre.
+      const off = Math.abs(r.top + r.height / 2 - innerHeight / 2) / innerHeight;
+      target.current.form = 1 - THREE.MathUtils.smoothstep(off, 0.08, 0.6);
       invalidate();
     };
     addEventListener("pointermove", onPointer, { passive: true });
@@ -264,7 +345,7 @@ function Sculpture({
     };
   }, [gl, invalidate]);
 
-  useFrame((_, dt) => {
+  useFrame((state, dt) => {
     if (firstFrame.current) {
       // This frame is being drawn now; reveal on the next one.
       firstFrame.current = false;
@@ -278,20 +359,42 @@ function Sculpture({
     c.x += (t.x - c.x) * k;
     c.y += (t.y - c.y) * k;
     c.spin += (t.spin - c.spin) * k;
+    c.form = c.form < 0 ? t.form : c.form + (t.form - c.form) * k;
     g.rotation.set(-0.18 + c.x, -0.35 + c.y + c.spin, 0.08);
-    if (Math.abs(t.x - c.x) + Math.abs(t.y - c.y) + Math.abs(t.spin - c.spin) > 1e-4) invalidate();
+
+    // The one uniform the particles need, plus the clay cross-fade.
+    const fade = finish === "particlesClay" ? THREE.MathUtils.smoothstep(c.form, 0.82, 0.99) : 0;
+    const scale = (state.size.height * state.viewport.dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(15)));
+    drive(mats.dots, mats.clayFade, c.form, scale, fade);
+    if (finish === "particlesClay" && surface.current) surface.current.visible = fade > 0.01;
+
+    const moving =
+      Math.abs(t.x - c.x) + Math.abs(t.y - c.y) + Math.abs(t.spin - c.spin) + Math.abs(t.form - c.form);
+    if (moving > 1e-4) invalidate();
   });
 
   return (
     <>
       <group ref={group} rotation={[-0.18, -0.35, 0.08]}>
-        {/* Hidden until warm-up: a visible mesh would compile on mount. */}
-        <mesh ref={clayMesh} geometry={geometry} material={clay} visible={false} />
-        <mesh ref={glassMesh} geometry={geometry} material={glass} visible={false} />
+        {/* Hidden until warm-up: a visible object would compile on mount. */}
+        <mesh ref={surface} geometry={geometry} material={mats.clay} visible={false} />
+        <points ref={dots} geometry={pointsGeometry} material={mats.dots} visible={false} />
+      </group>
+      {/* C1's grain: last in draw order, over everything in the canvas. */}
+      <mesh ref={grain} geometry={triangle} material={mats.grain} visible={false} frustumCulled={false} renderOrder={10} />
+      {/* Warm-up only: one hidden object per program, compiled one by one. */}
+      <group ref={warmGroup}>
+        {(["clay", "clayFade", "glass", "pearl", "chrome", "irid"] as const).map((m) => (
+          <mesh key={m} geometry={geometry} material={mats[m]} visible={false} />
+        ))}
+        <points geometry={pointsGeometry} material={mats.dots} visible={false} />
+        <mesh geometry={triangle} material={mats.grain} visible={false} frustumCulled={false} />
       </group>
       <hemisphereLight args={["#ffffff", "#5e584e", 1.1]} />
       <directionalLight ref={keyLight} position={[3, 4, 5]} intensity={2.0} />
       <directionalLight position={[-4, -1, 2]} intensity={0.35} />
+      {/* A rim from behind: gives chrome an edge and iridescence a sheen. */}
+      <directionalLight position={[-2, 3, -4]} intensity={0.8} />
     </>
   );
 }
