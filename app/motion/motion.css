@@ -20,9 +20,6 @@
 .mo-split[data-variant="words"] {
   --from: translateY(105%);
 }
-.mo-split[data-variant="focus"] {
-  --from: scale(1.6);
-}
 
 @media (prefers-reduced-motion: no-preference) {
   /* Hidden only once JS is ready to reveal it. */
@@ -54,4 +51,26 @@
 :root:has(.mo-bench) .n2s-atmosphere > .n2s-aurora {
   animation: none;
   will-change: auto;
+}
+
+/* Round 2 — iris reveal on hover/focus. clip-path and transform only. */
+.iris-img {
+  clip-path: circle(0% at var(--x, 50%) var(--y, 50%));
+}
+.iris-card[data-open] .iris-img {
+  clip-path: circle(150% at var(--x, 50%) var(--y, 50%));
+}
+.iris-card[data-iris="centre"] .iris-img img {
+  transform: scale(1.1);
+}
+.iris-card[data-iris="centre"][data-open] .iris-img img {
+  transform: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .iris-img {
+    transition: clip-path 0.7s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  .iris-card[data-iris="centre"] .iris-img img {
+    transition: transform 0.9s cubic-bezier(0.2, 0.7, 0.1, 1);
+  }
 }

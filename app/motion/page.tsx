@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { publicWork } from "@/lib/content";
+import { WORK } from "@/lib/work-data";
+import { IrisCards, type IrisItem } from "./iris-cards";
 import { ReplayButton, SplitHeading } from "./split-heading";
 import "./motion.css";
 
@@ -14,10 +17,25 @@ const LINES = [
   "Tell us what isn’t working.",
 ];
 
+// Round 1 verdict (Adrian): V1 (letters rise) and V2 (words slide up) are
+// kept; V3 (centre-out scale) was dropped.
 const VARIANTS = [
   { id: "V1", variant: "letters", note: "Per letter: rises 0.6em with a slight rotate, short stagger." },
   { id: "V2", variant: "words", note: "Per word: slides up from behind a clipped line." },
-  { id: "V3", variant: "focus", note: "Per letter, centre out: settles from 1.6× scale (a blur-in feel, no filter)." },
+] as const;
+
+// Round 2: the first three public projects that have a real screenshot.
+const IRIS: IrisItem[] = publicWork(WORK)
+  .filter((w) => w.shots.length > 0)
+  .slice(0, 3)
+  .map((w) => {
+    const shot = w.shots[0]!;
+    return { slug: w.slug, title: w.title, summary: w.summary, ...shot };
+  });
+
+const IRIS_VARIANTS = [
+  { id: "R1", variant: "cursor", note: "Iris opens from the cursor point and closes back into it." },
+  { id: "R2", variant: "centre", note: "Iris opens from the centre; the image settles from 1.1× to 1×." },
 ] as const;
 
 export default function MotionPage() {
@@ -42,6 +60,14 @@ export default function MotionPage() {
               />
             </div>
           ))}
+        </section>
+      ))}
+      {IRIS_VARIANTS.map((v) => (
+        <section key={v.id} className="border-t border-white/10 py-24">
+          <p className="mb-10 font-mono text-xs tracking-[0.2em] text-muted uppercase">
+            {v.id} — {v.note} Hover or tab to a card.
+          </p>
+          <IrisCards items={IRIS} variant={v.variant} />
         </section>
       ))}
       <ReplayButton />

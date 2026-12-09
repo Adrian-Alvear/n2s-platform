@@ -17,7 +17,7 @@ export function SplitHeading({
   className,
 }: {
   text: string;
-  variant: "letters" | "words" | "focus";
+  variant: "letters" | "words";
   className?: string;
 }) {
   const ref = useRef<HTMLHeadingElement>(null);
@@ -43,8 +43,7 @@ export function SplitHeading({
   const count = variant === "words" ? words.length : text.replace(/ /g, "").length;
   // The whole stagger fits in ~400 ms whatever the length; each piece then
   // takes ~500 ms, so a heading settles in ~0.9 s.
-  const stepMs = variant === "focus" ? 800 / count : 400 / Math.max(count - 1, 1);
-  const mid = (count - 1) / 2;
+  const stepMs = 400 / Math.max(count - 1, 1);
   let i = 0;
 
   return (
@@ -65,13 +64,11 @@ export function SplitHeading({
             ) : (
               [...word].map((ch, c) => {
                 const n = i++;
-                // V3 staggers from the centre out.
-                const order = variant === "focus" ? Math.abs(n - mid) : n;
                 return (
                   <span
                     key={c}
                     className="mo-piece"
-                    style={{ "--i": Math.round(order) } as React.CSSProperties}
+                    style={{ "--i": n } as React.CSSProperties}
                   >
                     {ch}
                   </span>
