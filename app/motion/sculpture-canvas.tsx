@@ -1,12 +1,15 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { markShapes } from "@/components/film/mark";
-import type { Finish, Theme } from "./sculpture-section";
+import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { whenScrollIdle } from "./scroll-idle";
+import type { Finish, Shape, Theme } from "./sculpture-section";
 
 /**
+ * Abstract sculptures, deliberately not the N2S mark: the logo is undecided.
  * Loaded only by sculpture-section.tsx, through next/dynamic. Perf rules
  * (the film's lesson, docs/perf.md): frameloop "demand" so nothing renders
  * unless the pointer, scroll or an easing step asks; DPR capped at 1.5;
@@ -61,10 +64,78 @@ function studio(theme: Theme): THREE.CubeTexture {
   return t;
 }
 
+/** Scale a geometry so its bounding sphere has radius r, centred. */
+function fit(g: THREE.BufferGeometry, r: number) {
+  g.center();
+  g.computeBoundingSphere();
+  const k = r / g.boundingSphere!.radius;
+  g.scale(k, k, k);
+  return g;
+}
+
+/** Built once per shape, on first use; nothing is recomputed per frame. */
+const SHAPES: Record<Shape, () => THREE.BufferGeometry> = {
+  // S1: a soft twisted ribbon — a torus knot with a flattened tube.
+  ribbon: () => {
+    const g = new THREE.TorusKnotGeometry(1, 0.3, 240, 28, 2, 3);
+    g.scale(1, 1, 0.55);
+    g.computeVertexNormals();
+    return fit(g, 1.45);
+  },
+  // S2: stacked rounded slabs, each turned a little against the one below.
+  slabs: () => {
+    const parts = [
+      [2.0, 0.34, 1.1, -0.62, 0.0],
+      [1.6, 0.34, 1.3, -0.2, 0.35],
+      [1.25, 0.34, 0.9, 0.22, -0.3],
+      [0.7, 0.62, 0.7, 0.72, 0.15],
+    ].map(([w, h, d, y, turn]) => {
+      const b = new RoundedBoxGeometry(w, h, d, 4, 0.12);
+      b.rotateY(turn!);
+      b.translate(0, y!, 0);
+      return b;
+    });
+    const g = mergeGeometries(parts)!;
+    parts.forEach((b) => b.dispose());
+    return fit(g, 1.45);
+  },
+  // S3: an organic blob — a sphere displaced once by layered sines.
+  blob: () => {
+    const base = new THREE.IcosahedronGeometry(1, 40);
+    base.deleteAttribute("normal");
+    base.deleteAttribute("uv");
+    const g = mergeVertices(base);
+    base.dispose();
+    const p = g.attributes.position as THREE.BufferAttribute;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).normalize();
+      const n =
+        0.16 * Math.sin(2.1 * v.x + 1.3) * Math.cos(1.7 * v.y - 0.4) +
+        0.1 * Math.sin(3.3 * v.y + 2.0 * v.z) +
+        0.06 * Math.cos(4.1 * v.z - 2.7 * v.x);
+      v.multiplyScalar(1 + n);
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    g.computeVertexNormals();
+    return fit(g, 1.35);
+  },
+};
+
 const reduced = () =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function Mark({ finish, theme, onReady }: { finish: Finish; theme: Theme; onReady: () => void }) {
+function Sculpture({
+  shape,
+  finish,
+  theme,
+  onReady,
+}: {
+  shape: Shape;
+  finish: Finish;
+  theme: Theme;
+  onReady: () => void;
+}) {
   const { gl, scene, camera, invalidate } = useThree();
   const group = useRef<THREE.Group>(null);
   const clayMesh = useRef<THREE.Mesh>(null);
@@ -72,21 +143,20 @@ function Mark({ finish, theme, onReady }: { finish: Finish; theme: Theme; onRead
   const keyLight = useRef<THREE.DirectionalLight>(null);
   const warm = useRef(false);
 
-  // Same mark as the film, with fewer segments: it is drawn at one size here.
+  // Geometries are cached per shape; switching shape reuses both
+  // materials, so it compiles nothing new.
+  const [cache] = useState(() => new Map<Shape, THREE.BufferGeometry>());
   const geometry = useMemo(() => {
-    const g = new THREE.ExtrudeGeometry(markShapes(), {
-      depth: 0.34,
-      bevelEnabled: true,
-      bevelThickness: 0.06,
-      bevelSize: 0.045,
-      bevelSegments: 3,
-      curveSegments: 32,
-    });
-    g.center();
-    g.scale(1.25, 1.25, 1.25);
-    g.computeVertexNormals();
+    let g = cache.get(shape);
+    if (!g) {
+      g = SHAPES[shape]();
+      cache.set(shape, g);
+    }
     return g;
-  }, []);
+  }, [cache, shape]);
+  useEffect(() => {
+    invalidate();
+  }, [geometry, invalidate]);
 
   const envs = useMemo(() => ({ dark: studio("dark"), light: studio("light") }), []);
 
@@ -111,13 +181,13 @@ function Mark({ finish, theme, onReady }: { finish: Finish; theme: Theme; onRead
 
   useEffect(
     () => () => {
-      geometry.dispose();
+      cache.forEach((g) => g.dispose());
       clay.dispose();
       glass.dispose();
       envs.dark.dispose();
       envs.light.dispose();
     },
-    [geometry, clay, glass, envs],
+    [cache, clay, glass, envs],
   );
 
   // Theme colours.
@@ -130,18 +200,23 @@ function Mark({ finish, theme, onReady }: { finish: Finish; theme: Theme; onRead
   }, [theme, clay, glass, envs, invalidate]);
 
   // Warm-up: compile both programs before anything is shown, then fade in
-  // after the first real frame (two rAFs, so it has been presented).
+  // only once a frame has actually rendered (flag read in useFrame).
+  const firstFrame = useRef(false);
   useEffect(() => {
     const a = clayMesh.current;
     const b = glassMesh.current;
     if (!a || !b || warm.current) return;
-    warm.current = true;
-    a.visible = b.visible = true;
-    gl.compileAsync(scene, camera).then(() => {
-      a.visible = finish === "clay";
-      b.visible = finish === "glass";
-      invalidate();
-      requestAnimationFrame(() => requestAnimationFrame(onReady));
+    // Compiling can still block this GPU stack for ~150 ms: wait for a
+    // scroll pause so the stall is invisible.
+    return whenScrollIdle(() => {
+      warm.current = true;
+      a.visible = b.visible = true;
+      gl.compileAsync(scene, camera).then(() => {
+        a.visible = finish === "clay";
+        b.visible = finish === "glass";
+        firstFrame.current = true;
+        invalidate();
+      });
     });
     // Runs once: later finish changes are handled below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,6 +265,11 @@ function Mark({ finish, theme, onReady }: { finish: Finish; theme: Theme; onRead
   }, [gl, invalidate]);
 
   useFrame((_, dt) => {
+    if (firstFrame.current) {
+      // This frame is being drawn now; reveal on the next one.
+      firstFrame.current = false;
+      requestAnimationFrame(onReady);
+    }
     const g = group.current;
     if (!g) return;
     const k = 1 - Math.exp(-Math.min(dt, 0.1) * 6);
@@ -205,8 +285,9 @@ function Mark({ finish, theme, onReady }: { finish: Finish; theme: Theme; onRead
   return (
     <>
       <group ref={group} rotation={[-0.18, -0.35, 0.08]}>
-        <mesh ref={clayMesh} geometry={geometry} material={clay} />
-        <mesh ref={glassMesh} geometry={geometry} material={glass} />
+        {/* Hidden until warm-up: a visible mesh would compile on mount. */}
+        <mesh ref={clayMesh} geometry={geometry} material={clay} visible={false} />
+        <mesh ref={glassMesh} geometry={geometry} material={glass} visible={false} />
       </group>
       <hemisphereLight args={["#ffffff", "#5e584e", 1.1]} />
       <directionalLight ref={keyLight} position={[3, 4, 5]} intensity={2.0} />
@@ -215,7 +296,12 @@ function Mark({ finish, theme, onReady }: { finish: Finish; theme: Theme; onRead
   );
 }
 
-export default function SculptureCanvas(props: { finish: Finish; theme: Theme; onReady: () => void }) {
+export default function SculptureCanvas(props: {
+  shape: Shape;
+  finish: Finish;
+  theme: Theme;
+  onReady: () => void;
+}) {
   return (
     <Canvas
       frameloop="demand"
@@ -224,7 +310,7 @@ export default function SculptureCanvas(props: { finish: Finish; theme: Theme; o
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
       aria-hidden="true"
     >
-      <Mark {...props} />
+      <Sculpture {...props} />
     </Canvas>
   );
 }
