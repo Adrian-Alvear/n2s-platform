@@ -1,0 +1,128 @@
+/* /ideas — rough concepts on top of the motion kit (../motion/motion.css
+   supplies the looks, cursor, split headings and the canvas fade-in).
+   DOM motion is transform / opacity only. */
+
+/* One-line problem input: a hairline, big type. */
+.ideas-input {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 35%, transparent);
+  padding: 0.5rem 0;
+  font-size: clamp(1.25rem, 2.4vw, 1.75rem);
+  color: var(--foreground);
+  outline: none;
+}
+.ideas-input:focus-visible { border-bottom-color: var(--mo-accent); outline: none; }
+.ideas-input::placeholder { color: var(--muted); }
+
+/* Machine: captions sit over the canvas; on phones they get a plate. */
+@media (max-width: 767px) {
+  .ideas-caption {
+    background: color-mix(in oklab, var(--background) 88%, transparent);
+    padding: 1rem 1rem 1.25rem;
+    margin-inline: -1rem;
+    border-radius: 12px;
+  }
+}
+
+/* Theatre stage. */
+.ideas-stage {
+  height: clamp(420px, 62svh, 640px);
+  border: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+  border-radius: 16px;
+  overflow: hidden;
+  font-size: 0.8rem;
+}
+@media (max-width: 767px) {
+  .ideas-stage { height: auto; aspect-ratio: 3 / 4; font-size: 0.7rem; }
+  /* Phone: lane name above its track, status below it (inline styles hold
+     the desktop placement). */
+  .ideas-stage [data-k^="label-"] { left: 20% !important; translate: 0 -190% !important; }
+  .ideas-stage .ideas-state { left: 20% !important; }
+}
+.ideas-stage > * { position: absolute; }
+.ideas-label {
+  font-family: var(--font-numeric), ui-monospace, monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ideas-hair,
+.ideas-bar {
+  height: 1px;
+  transform-origin: left center;
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+  transform: scaleX(0);
+}
+.ideas-bar { height: 3px; margin-top: -1px; background: var(--foreground); }
+.ideas-hair[data-k="cmd-line"] { transform-origin: center; }
+.ideas-gate {
+  width: 1px;
+  transform-origin: top center;
+  transform: scaleY(0);
+  background: var(--mo-accent);
+}
+.ideas-state {
+  font-family: var(--font-numeric), ui-monospace, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  translate: 0 -50%;
+}
+.ideas-state[data-state="passed"] { color: var(--foreground); }
+.ideas-state[data-state="passed"]::before { content: "✓ "; }
+.ideas-state[data-state="sent back"] { color: var(--mo-accent); }
+.ideas-state[data-state="sent back"]::before { content: "↩ "; }
+.ideas-token {
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--foreground);
+  translate: -50% -50%;
+  opacity: 0;
+}
+.ideas-card {
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  width: min(60%, 26rem);
+  padding: 0.7rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--foreground) 30%, transparent);
+  border-radius: 10px;
+  background: var(--background);
+  opacity: 0;
+}
+.ideas-decision {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0.8rem 0.6rem 1rem;
+  border: 1px solid var(--mo-accent);
+  border-radius: 999px;
+  background: var(--background);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+}
+.ideas-outcome {
+  font-size: clamp(1.1rem, 2.4vw, 1.6rem);
+  font-family: var(--mo-grotesk), ui-sans-serif, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.ideas-tag {
+  color: var(--mo-accent);
+  border: 1px solid var(--mo-accent);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+}
+.ideas-scrub { accent-color: var(--foreground); }

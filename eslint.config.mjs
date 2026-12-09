@@ -18,7 +18,7 @@ export default defineConfig([
      * assume components that never touch mutable external objects; the project
      * does not use the compiler, so they are off for the scene code only.
      */
-    files: ["components/film/**", "components/ecosystem/**", "components/site/**"],
+    files: ["components/film/**", "components/ecosystem/**", "components/site/**", "app/ideas/**/*-canvas.tsx"],
     rules: {
       "react-hooks/immutability": "off",
       "react-hooks/purity": "off",
