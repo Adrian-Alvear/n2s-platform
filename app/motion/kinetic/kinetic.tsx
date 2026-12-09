@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
@@ -13,13 +14,29 @@ import type { Warp } from "./warp";
  * whose repo has no screenshot get a type-only transition: the plane fades
  * out and the type carries it. Wheel, arrow keys, swipe or the buttons move
  * between projects. Reduced motion: no marquee, no warp, instant swaps.
+ *
+ * Round 10 (Adrian liked the motion, but the letters covered the preview):
+ * three variants, ?v=1/2/3 or the K1/K2/K3 toggle, warp kept in all.
+ *  K1 behind: the marquee sits under the screenshot, seen only around it.
+ *  K2 quiet: over the image, but as thin outlined type.
+ *  K3 in motion only: the marquee runs during the warp, then slides off and
+ *     a static title settles beside the image.
  */
+const VARIANTS = ["1", "2", "3"] as const;
+type Variant = (typeof VARIANTS)[number];
 export function Kinetic({ projects }: { projects: Project[] }) {
   const [i, setI] = useState(0);
   const [ready, setReady] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const warp = useRef<Warp | null>(null);
   const at = useRef(0);
+  const section = useRef<HTMLElement>(null);
+  const settle = useRef(0);
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const q = params.get("v");
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "1";
 
   useEffect(() => {
     const el = canvas.current;
@@ -53,6 +70,13 @@ export function Kinetic({ projects }: { projects: Project[] }) {
       at.current = next;
       setI(next);
       const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // K3: the big type runs only while the transition plays.
+      const el = section.current;
+      if (el && !reduced) {
+        el.dataset.moving = "";
+        clearTimeout(settle.current);
+        settle.current = window.setTimeout(() => delete el.dataset.moving, 1250);
+      }
       if (projects[next]?.shot)
         void warp.current?.show(next, !reduced && !!projects[prev]?.shot);
     },
@@ -96,7 +120,35 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const run = Array.from({ length: 4 }, () => p.title);
 
   return (
-    <section className="mo-kin fixed inset-0 z-10 overflow-hidden" data-blank={p.shot ? undefined : ""}>
+    <section
+      ref={section}
+      className="mo-kin fixed inset-0 z-10 overflow-hidden"
+      data-v={v}
+      data-blank={p.shot ? undefined : ""}
+    >
+      <div
+        role="group"
+        aria-label="Kinetic variant"
+        className="mo-switch absolute top-[9.25rem] right-4 z-20 flex gap-1 rounded-full px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase md:top-20"
+      >
+        {VARIANTS.map((k) => (
+          <button
+            key={k}
+            type="button"
+            aria-pressed={v === k}
+            onClick={() => router.replace(`${pathname}?v=${k}`, { scroll: false })}
+            className="mo-switch-btn rounded-full px-3 py-1"
+          >
+            K{k}
+          </button>
+        ))}
+      </div>
+      <h2
+        key={`s-${p.slug}`}
+        className="mo-kin-side font-display absolute top-1/2 left-6 hidden w-[19vw] -translate-y-1/2 text-[3.6vw] leading-[1.02] tracking-[-0.03em] md:left-10"
+      >
+        {p.title}
+      </h2>
       <div
         className="mo-kin-plane absolute top-[38%] left-1/2 md:top-1/2 aspect-[4/3] w-[86vw] -translate-x-1/2 -translate-y-1/2 md:w-[min(54vw,780px)]"
         data-ready={ready ? "" : undefined}

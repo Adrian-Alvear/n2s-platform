@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { PROJECTS } from "../projects";
 import { Kinetic } from "./kinetic";
 
@@ -6,5 +7,9 @@ import { Kinetic } from "./kinetic";
 export const metadata: Metadata = { title: "Kinetic · Motion" };
 
 export default function KineticPage() {
-  return <Kinetic projects={PROJECTS} />;
+  return (
+    <Suspense>
+      <Kinetic projects={PROJECTS} />
+    </Suspense>
+  );
 }
