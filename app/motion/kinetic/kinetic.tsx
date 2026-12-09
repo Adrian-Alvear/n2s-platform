@@ -21,8 +21,11 @@ import type { Warp } from "./warp";
  *  K2 quiet: over the image, but as thin outlined type.
  *  K3 in motion only: the marquee runs during the warp, then slides off and
  *     a static title settles beside the image.
+ *  K4 (default, round 10 follow-up): K3's sweep in front during the warp,
+ *     and at rest the marquee runs whole in its own band below a smaller
+ *     screenshot, never over it. Phone: image, then band.
  */
-const VARIANTS = ["1", "2", "3"] as const;
+const VARIANTS = ["4", "1", "2", "3"] as const;
 type Variant = (typeof VARIANTS)[number];
 export function Kinetic({ projects }: { projects: Project[] }) {
   const [i, setI] = useState(0);
@@ -36,7 +39,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "1";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "4";
 
   useEffect(() => {
     const el = canvas.current;
@@ -116,6 +119,25 @@ export function Kinetic({ projects }: { projects: Project[] }) {
     };
   }, [go]);
 
+  const toggle = (
+    <div
+      role="group"
+      aria-label="Kinetic variant"
+      className="mo-switch flex gap-1 rounded-full px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase"
+    >
+      {VARIANTS.map((k) => (
+        <button
+          key={k}
+          type="button"
+          aria-pressed={v === k}
+          onClick={() => router.replace(`${pathname}?v=${k}`, { scroll: false })}
+          className="mo-switch-btn rounded-full px-3 py-1"
+        >
+          K{k}
+        </button>
+      ))}
+    </div>
+  );
   const p = projects[i]!;
   const run = Array.from({ length: 4 }, () => p.title);
 
@@ -126,23 +148,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
       data-v={v}
       data-blank={p.shot ? undefined : ""}
     >
-      <div
-        role="group"
-        aria-label="Kinetic variant"
-        className="mo-switch absolute top-[9.25rem] right-4 z-20 flex gap-1 rounded-full px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase md:top-20"
-      >
-        {VARIANTS.map((k) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={v === k}
-            onClick={() => router.replace(`${pathname}?v=${k}`, { scroll: false })}
-            className="mo-switch-btn rounded-full px-3 py-1"
-          >
-            K{k}
-          </button>
-        ))}
-      </div>
+      <div className="absolute top-20 right-4 z-20 hidden md:block">{toggle}</div>
       <h2
         key={`s-${p.slug}`}
         className="mo-kin-side font-display absolute top-1/2 left-6 hidden w-[19vw] -translate-y-1/2 text-[3.6vw] leading-[1.02] tracking-[-0.03em] md:left-10"
@@ -166,6 +172,16 @@ export function Kinetic({ projects }: { projects: Project[] }) {
         </div>
       </div>
 
+      <div key={`b-${p.slug}`} className="mo-kin-band pointer-events-none absolute inset-x-0 hidden overflow-hidden" aria-hidden="true">
+        <div className="mo-marquee font-display leading-[1.1] tracking-[-0.04em] whitespace-nowrap">
+          {[...run, ...run].map((t, k) => (
+            <span key={k} className="pr-[0.35em]">
+              {t}
+            </span>
+          ))}
+        </div>
+      </div>
+
       <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-6 p-6 md:p-10">
         <div key={`m-${p.slug}`} className="mo-kin-meta max-w-sm">
           <p className="font-mono text-xs text-muted">
@@ -174,7 +190,8 @@ export function Kinetic({ projects }: { projects: Project[] }) {
           <h1 className="font-display mt-2 text-2xl">{p.title}</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">{p.summary}</p>
         </div>
-        <div className="flex items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">
+        <div className="flex flex-wrap items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">
+          <div className="md:hidden">{toggle}</div>
           <button type="button" onClick={() => go(-1)} className="mo-switch rounded-full px-4 py-2">
             Prev
           </button>
