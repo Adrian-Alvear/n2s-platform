@@ -1,0 +1,108 @@
+/* Guide mode prototype (/motion/guide). Everything is scoped to .gd-*. */
+
+.gd-section {
+  scroll-margin-top: 6rem;
+  border-top: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+  padding-block: 7rem;
+  min-height: 70vh;
+}
+.gd-section:first-child { border-top: 0; }
+
+/* The switch: bottom-right, out of the lab nav's and look switch's way. */
+.gd-toggle {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 70;
+  border-radius: 999px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+}
+.gd-toggle[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
+
+/* The world strip along the bottom edge; it fades into the page above. */
+.gd-strip {
+  --gd-strip: 240px;
+  position: fixed;
+  inset: auto 0 0 0;
+  height: var(--gd-strip);
+  z-index: 60;
+  opacity: 0;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28%);
+  mask-image: linear-gradient(to bottom, transparent, #000 28%);
+  background: linear-gradient(to bottom, transparent, color-mix(in oklab, var(--void, #05060a) 92%, transparent) 45%);
+}
+.gd-strip[data-ready] { opacity: 1; }
+
+/* The speech bubble. 3D: above the robot, which the camera keeps centred.
+   2D (phones, no WebGL): a small badge card at the bottom. */
+.gd-bubble {
+  position: fixed;
+  z-index: 65;
+  width: min(22rem, calc(100vw - 2rem));
+  padding: 0.85rem 1rem 0.7rem;
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--void, #05060a) 88%, var(--foreground));
+  color: var(--foreground);
+  border: 1px solid color-mix(in oklab, var(--foreground) 22%, transparent);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+}
+.gd-bubble[data-show] { opacity: 1; visibility: visible; transform: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .gd-strip { transition: opacity 0.4s; }
+  .gd-bubble { transition: opacity 0.25s, transform 0.25s, visibility 0.25s; }
+}
+
+.gd-bubble--3d {
+  left: calc(50% + 1.5rem);
+  bottom: 175px;
+}
+/* The tail points down-left, at the robot's head. */
+.gd-bubble--3d::after {
+  content: "";
+  position: absolute;
+  left: -7px;
+  bottom: 14px;
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  border-left: inherit;
+  border-bottom: inherit;
+  transform: rotate(45deg);
+}
+
+.gd-bubble--2d {
+  left: 1rem;
+  bottom: 3.6rem;
+  padding-left: 3.4rem;
+}
+.gd-badge {
+  position: absolute;
+  left: 0.9rem;
+  top: 0.9rem;
+  width: 1.8rem;
+  height: 1.8rem;
+  fill: none;
+  stroke: var(--mo-accent, #f0d9a8);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.gd-bubble-head {
+  font-size: 0.62rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.gd-bubble-title { margin-top: 0.35rem; font-size: 0.98rem; line-height: 1.3; font-weight: 600; }
+.gd-bubble-line { margin-top: 0.3rem; font-size: 0.82rem; line-height: 1.45; color: var(--muted); }
+.gd-bubble-nav { margin-top: 0.7rem; display: flex; gap: 0.25rem; font-size: 0.66rem; letter-spacing: 0.12em; text-transform: uppercase; }
+.gd-bubble-nav button { border-radius: 999px; padding: 0.3rem 0.6rem; border: 1px solid color-mix(in oklab, var(--foreground) 20%, transparent); }
+.gd-bubble-nav button:hover:not(:disabled) { background: var(--foreground); color: var(--background); }
+.gd-bubble-nav button:disabled { opacity: 0.35; }
+.gd-bubble-nav button:last-child { margin-left: auto; font-size: 0.9rem; line-height: 1; padding: 0.2rem 0.55rem; }
