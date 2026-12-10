@@ -13,6 +13,7 @@ import {
 } from "@/lib/content";
 import { WORK } from "@/lib/work-data";
 import { ABOUT } from "@/lib/about";
+import { CLIPS } from "@/app/motion/clips";
 
 const ROOT = process.cwd();
 
@@ -101,11 +102,25 @@ describe("media is real", () => {
     }
   });
 
-  it("keeps screenshots light", () => {
+  it("keeps screenshots and clips light", () => {
     for (const dir of readdirSync(join(ROOT, "public/work"))) {
       for (const f of readdirSync(join(ROOT, "public/work", dir))) {
-        expect(statSync(join(ROOT, "public/work", dir, f)).size, f).toBeLessThan(250_000);
+        // app clips (app/motion/clips.ts) have their own budget: at most 1.5 MB each
+        const max = /^clip\.(mp4|webm)$/.test(f) ? 1_500_000 : 250_000;
+        expect(statSync(join(ROOT, "public/work", dir, f)).size, `${dir}/${f}`).toBeLessThan(max);
       }
+    }
+  });
+
+  it("has every app clip's files, for a real project", () => {
+    for (const [slug, c] of Object.entries(CLIPS)) {
+      expect(WORK.some((w) => w.slug === slug), slug).toBe(true);
+      for (const src of [c!.mp4, c!.webm, c!.poster]) {
+        expect(src.startsWith(`/work/${slug}/`), src).toBe(true);
+        expect(existsSync(join(ROOT, "public", src)), src).toBe(true);
+      }
+      expect(c!.seconds).toBeGreaterThanOrEqual(4);
+      expect(c!.seconds).toBeLessThanOrEqual(8.5);
     }
   });
 });
