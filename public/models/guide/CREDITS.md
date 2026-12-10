@@ -20,3 +20,9 @@ a scratch folder, not a project dependency):
 
 264 KB + 10 KB texture → **130 KB** single file. The wave is code (the right
 arm is posed in `app/motion/guide/world.tsx`), not a clip from the pack.
+
+## World mode (/motion/world)
+
+Uses the same `robot.glb`; no other model files. Everything else in the
+world (hex island, kiosks, truck, laptop, cabin, lighthouse, crystals) is
+built in code from three.js primitives. Total model download: 130 KB.
