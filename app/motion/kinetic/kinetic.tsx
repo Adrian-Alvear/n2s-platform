@@ -49,8 +49,11 @@ import type { Warp } from "./warp";
  *     shared, lazily loaded Canvas (./stage3d.tsx, ./scene3d/): K11 desk,
  *     K12 car, K13 spaceship, K14 assemble. The screenshot (or name + stack)
  *     ends readable on a screen in the scene.
+ *  Round 14: K14 (the default) and K12 rebuilt to feel premium: clay
+ *     materials, springs, a camera dolly, a screen that powers on and takes
+ *     an image or (next round) a video.
  */
-const VARIANTS = ["11", "12", "13", "14", "8", "9", "10", "7", "6", "5", "4", "1", "2", "3"] as const;
+const VARIANTS = ["14", "12", "11", "13", "8", "9", "10", "7", "6", "5", "4", "1", "2", "3"] as const;
 const SCENE = { "11": "desk", "12": "car", "13": "ship", "14": "assemble" } as const;
 const INTRO = { "8": "assemble", "9": "camera", "10": "mask" } as const;
 
@@ -105,7 +108,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "11";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "14";
   /** Only K1–K5 use the WebGL warp; the others never load it (round 13),
    *  so a 3D variant has exactly one WebGL context. */
   const usesWarp = ["1", "2", "3", "4", "5"].includes(v);
