@@ -370,21 +370,21 @@
    once, big, in the left column aligned to the image's bottom edge; phone:
    image, then name. Letters drop out / rise in (V1) on a switch only.
    --------------------------------------------------------------------------- */
-.mo-kin[data-v="5"] {
+.mo-kin:is([data-v="5"], [data-v="6"]) {
   --pt: 130px;
   --pw: min(62vw, calc((100vh - 190px) * 4 / 3));
 }
-.mo-kin[data-v="5"] .mo-kin-title,
-.mo-kin[data-v="5"] .mo-kin-band,
-.mo-kin[data-v="5"] .mo-kin-meta { display: none; }
-.mo-kin[data-v="5"] .mo-kin-plane {
+.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-title,
+.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-band,
+.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-meta { display: none; }
+.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-plane {
   top: var(--pt);
   left: auto;
   right: 40px;
   width: var(--pw);
   translate: none;
 }
-.mo-kin[data-v="5"] .mo-k5 {
+.mo-kin:is([data-v="5"], [data-v="6"]) .mo-k5 {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -396,9 +396,9 @@
 .mo-k5-name { grid-area: 1 / 1; }
 .mo-k5-l { display: inline-block; }
 @media (max-width: 767px) {
-  .mo-kin[data-v="5"] { --pt: 140px; --pw: calc(100vw - 48px); }
-  .mo-kin[data-v="5"] .mo-kin-plane { right: 24px; }
-  .mo-kin[data-v="5"] .mo-k5 {
+  .mo-kin:is([data-v="5"], [data-v="6"]) { --pt: 140px; --pw: calc(100vw - 48px); }
+  .mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-plane { right: 24px; }
+  .mo-kin:is([data-v="5"], [data-v="6"]) .mo-k5 {
     left: 24px;
     top: calc(var(--pt) + var(--pw) * 0.75 + 20px);
     height: auto;
@@ -428,3 +428,67 @@
 @keyframes mo-k5-rise {
   from { opacity: 0; transform: translateY(0.6em) rotate(6deg); }
 }
+
+/* ---------------------------------------------------------------------------
+   Round 11 — K6 (default): K5's layout (the rules above cover data-v=6),
+   the WebGL plane hidden, and the theatre stage in its place.
+   --------------------------------------------------------------------------- */
+.mo-kin[data-v="6"] .mo-kin-plane { display: none; }
+.mo-k6-stage {
+  top: var(--pt);
+  right: 40px;
+  width: var(--pw);
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+  font-size: 0.85rem;
+}
+@media (max-width: 767px) {
+  .mo-k6-stage { right: 24px; font-size: 0.7rem; }
+  .mo-k6-card > span:last-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+.mo-k6-stage > * { position: absolute; }
+.mo-k6-label {
+  max-width: 84%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  translate: 0 -100%;
+  font-family: ui-monospace, monospace;
+  font-size: 0.68em;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  opacity: 0;
+}
+.mo-k6-hair,
+.mo-k6-bar {
+  height: 1px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+.mo-k6-bar { height: 3px; margin-top: -1px; background: var(--foreground); }
+.mo-k6-token {
+  left: 0;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--foreground);
+  translate: -50% -50%;
+  opacity: 0;
+}
+.mo-k6-card {
+  left: 0;
+  top: 0;
+  translate: -50% -50%;
+  width: 80%;
+  padding: 0.7rem 1rem;
+  border: 1px solid color-mix(in oklab, var(--foreground) 30%, transparent);
+  border-radius: 10px;
+  background: var(--background);
+  line-height: 1.35;
+  opacity: 0;
+}
+.mo-k6-final { inset: 0; opacity: 0; }

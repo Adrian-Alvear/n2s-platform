@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
+import { ProjectTheatre } from "./theatre";
 import type { Warp } from "./warp";
 
 /**
@@ -29,8 +30,11 @@ import type { Warp } from "./warp";
  *     big beside it (never on it), number and summary small. On a switch the
  *     image warps, the old name's letters drop out and the new one rises in
  *     letter by letter (the V1 entrance).
+ *  K6 (default, round 11): K5's layout, but the media is the project
+ *     assembling as a short theatre sequence (./theatre.tsx), replayed on
+ *     every switch, ending on its screenshot. No WebGL warp in K6.
  */
-const VARIANTS = ["5", "4", "1", "2", "3"] as const;
+const VARIANTS = ["6", "5", "4", "1", "2", "3"] as const;
 
 /** One name split into letters for the K5 drop-out / rise-in. */
 function Letters({ text, mode }: { text: string; mode: "in" | "out" }) {
@@ -73,7 +77,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "5";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "6";
 
   useEffect(() => {
     const el = canvas.current;
@@ -115,10 +119,10 @@ export function Kinetic({ projects }: { projects: Project[] }) {
         clearTimeout(settle.current);
         settle.current = window.setTimeout(() => delete el.dataset.moving, 1250);
       }
-      if (projects[next]?.shot)
+      if (projects[next]?.shot && v !== "6")
         void warp.current?.show(next, !reduced && !!projects[prev]?.shot);
     },
-    [projects],
+    [projects, v],
   );
 
   useEffect(() => {
@@ -216,6 +220,8 @@ export function Kinetic({ projects }: { projects: Project[] }) {
           ))}
         </div>
       </div>
+
+      {v === "6" && <ProjectTheatre key={p.slug} project={p} />}
 
       <div className="mo-k5 absolute hidden">
         <p className="font-mono text-xs text-muted">

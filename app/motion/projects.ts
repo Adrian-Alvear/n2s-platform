@@ -12,6 +12,9 @@ export type Project = {
   /** The first sentence of the record's `problem`. */
   problemLead: string;
   shot?: Shot;
+  /** The first three `built` items (round 11, the K6 theatre's lanes). */
+  built: string[];
+  stack: string[];
 };
 
 const firstSentence = (s: string) => s.split(/(?<=[.!?])\s+/)[0] ?? s;
@@ -22,4 +25,6 @@ export const PROJECTS: Project[] = publicWork(WORK).map((w) => ({
   summary: w.summary,
   problemLead: firstSentence(w.problem),
   shot: w.shots[0],
+  built: w.built.slice(0, 3),
+  stack: w.stack,
 }));
