@@ -15,6 +15,8 @@ export type Project = {
   /** The first three `built` items (round 11, the K6 theatre's lanes). */
   built: string[];
   stack: string[];
+  /** The first `howItWorks` item (round 11b, K7's "how it works" beat). */
+  how: string;
 };
 
 const firstSentence = (s: string) => s.split(/(?<=[.!?])\s+/)[0] ?? s;
@@ -27,4 +29,5 @@ export const PROJECTS: Project[] = publicWork(WORK).map((w) => ({
   shot: w.shots[0],
   built: w.built.slice(0, 3),
   stack: w.stack,
+  how: w.howItWorks[0] ?? "",
 }));

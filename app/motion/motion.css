@@ -370,21 +370,21 @@
    once, big, in the left column aligned to the image's bottom edge; phone:
    image, then name. Letters drop out / rise in (V1) on a switch only.
    --------------------------------------------------------------------------- */
-.mo-kin:is([data-v="5"], [data-v="6"]) {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) {
   --pt: 130px;
   --pw: min(62vw, calc((100vh - 190px) * 4 / 3));
 }
-.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-title,
-.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-band,
-.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-meta { display: none; }
-.mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-plane {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-title,
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-band,
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-meta { display: none; }
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-plane {
   top: var(--pt);
   left: auto;
   right: 40px;
   width: var(--pw);
   translate: none;
 }
-.mo-kin:is([data-v="5"], [data-v="6"]) .mo-k5 {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-k5 {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -396,9 +396,9 @@
 .mo-k5-name { grid-area: 1 / 1; }
 .mo-k5-l { display: inline-block; }
 @media (max-width: 767px) {
-  .mo-kin:is([data-v="5"], [data-v="6"]) { --pt: 140px; --pw: calc(100vw - 48px); }
-  .mo-kin:is([data-v="5"], [data-v="6"]) .mo-kin-plane { right: 24px; }
-  .mo-kin:is([data-v="5"], [data-v="6"]) .mo-k5 {
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) { --pt: 140px; --pw: calc(100vw - 48px); }
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-plane { right: 24px; }
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-k5 {
     left: 24px;
     top: calc(var(--pt) + var(--pw) * 0.75 + 20px);
     height: auto;
@@ -433,7 +433,7 @@
    Round 11 — K6 (default): K5's layout (the rules above cover data-v=6),
    the WebGL plane hidden, and the theatre stage in its place.
    --------------------------------------------------------------------------- */
-.mo-kin[data-v="6"] .mo-kin-plane { display: none; }
+.mo-kin:is([data-v="6"], [data-v="7"]) .mo-kin-plane { display: none; }
 .mo-k6-stage {
   top: var(--pt);
   right: 40px;
@@ -492,3 +492,63 @@
   opacity: 0;
 }
 .mo-k6-final { inset: 0; opacity: 0; }
+
+/* ---------------------------------------------------------------------------
+   Round 11b — K7 (default): the story stage, and the project block moved to
+   the middle-left (desktop), below the stage on phones.
+   --------------------------------------------------------------------------- */
+@media (min-width: 768px) {
+  .mo-kin[data-v="7"] .mo-k5 {
+    top: calc(var(--pt) + var(--pw) * 0.375);
+    height: auto;
+    translate: 0 -50%;
+    justify-content: center;
+    gap: 28px;
+  }
+}
+@media (max-width: 767px) {
+  .mo-kin[data-v="7"] .mo-k5 { gap: 12px; }
+  .mo-kin .mo-k7-stage { font-size: 0.62rem; }
+  .mo-kin .mo-k7-stack { font-size: 0.45rem; top: 86%; letter-spacing: 0.08em; }
+  .mo-k7-caption { top: 4%; }
+  .mo-k7-hint > span:first-child { display: none; }
+}
+.mo-k7-stage { cursor: pointer; font-size: 1rem; }
+.mo-k7-caption { left: 6%; top: 6%; width: 88%; }
+.mo-k7-num {
+  translate: 0 -170%;
+  font-family: ui-monospace, monospace;
+  font-size: 0.62em;
+  letter-spacing: 0.15em;
+  color: var(--muted);
+  opacity: 0;
+}
+.mo-k7-num[data-active] { color: var(--foreground); }
+.mo-k7-lane { transform-origin: left center; }
+.mo-k7-image {
+  transform-origin: 0 0;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 20%, transparent);
+  background: var(--background);
+  opacity: 0;
+}
+.mo-k7-stack { left: 13%; right: 4%; top: 87%; text-align: center; opacity: 0; }
+.mo-k7-hint {
+  left: 6%;
+  right: 4%;
+  bottom: 3.5%;
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  transition: opacity 0.3s;
+}
+.mo-k7-beat { opacity: 0.45; }
+.mo-k7-beat[data-on] { opacity: 1; color: var(--foreground); }
+@media (prefers-reduced-motion: no-preference) {
+  .mo-k7-cap { animation: mo-kin-meta 0.6s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+}
+/* K7: the outgoing name drops out without holding its height (K5/K6 keep
+   their round-10 behaviour). */
+.mo-kin[data-v="7"] .mo-k5 h1 { position: relative; }
+.mo-kin[data-v="7"] .mo-k5-out { position: absolute; left: 0; top: 0; }

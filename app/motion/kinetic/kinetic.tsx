@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
+import { ProjectStory } from "./story";
 import { ProjectTheatre } from "./theatre";
 import type { Warp } from "./warp";
 
@@ -33,8 +34,12 @@ import type { Warp } from "./warp";
  *  K6 (default, round 11): K5's layout, but the media is the project
  *     assembling as a short theatre sequence (./theatre.tsx), replayed on
  *     every switch, ending on its screenshot. No WebGL warp in K6.
+ *  K7 (default, round 11b): the media tells the project as a story in
+ *     readable beats (./story.tsx), the screenshot growing in as one of
+ *     them; click to skip. The project block sits middle-left, with its own
+ *     Prev / Next / Open.
  */
-const VARIANTS = ["6", "5", "4", "1", "2", "3"] as const;
+const VARIANTS = ["7", "6", "5", "4", "1", "2", "3"] as const;
 
 /** One name split into letters for the K5 drop-out / rise-in. */
 function Letters({ text, mode }: { text: string; mode: "in" | "out" }) {
@@ -77,7 +82,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "6";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "7";
 
   useEffect(() => {
     const el = canvas.current;
@@ -119,7 +124,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
         clearTimeout(settle.current);
         settle.current = window.setTimeout(() => delete el.dataset.moving, 1250);
       }
-      if (projects[next]?.shot && v !== "6")
+      if (projects[next]?.shot && v !== "6" && v !== "7")
         void warp.current?.show(next, !reduced && !!projects[prev]?.shot);
     },
     [projects, v],
@@ -178,6 +183,19 @@ export function Kinetic({ projects }: { projects: Project[] }) {
     </div>
   );
   const p = projects[i]!;
+  const nav = (
+    <>
+      <button type="button" onClick={() => go(-1)} className="mo-switch rounded-full px-4 py-2">
+        Prev
+      </button>
+      <button type="button" onClick={() => go(1)} className="mo-switch rounded-full px-4 py-2">
+        Next
+      </button>
+      <Link href={`/motion/${p.slug}`} data-cursor-label={p.title} className="mo-switch rounded-full px-4 py-2">
+        Open
+      </Link>
+    </>
+  );
   const run = Array.from({ length: 4 }, () => p.title);
 
   return (
@@ -222,6 +240,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
       </div>
 
       {v === "6" && <ProjectTheatre key={p.slug} project={p} />}
+      {v === "7" && <ProjectStory key={p.slug} project={p} />}
 
       <div className="mo-k5 absolute hidden">
         <p className="font-mono text-xs text-muted">
@@ -241,6 +260,9 @@ export function Kinetic({ projects }: { projects: Project[] }) {
             {p.summary}
           </p>
         </div>
+        {v === "7" && (
+          <div className="flex flex-wrap items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">{nav}</div>
+        )}
       </div>
 
       <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-6 p-6 md:p-10">
@@ -253,15 +275,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">
           <div className="md:hidden">{toggle}</div>
-          <button type="button" onClick={() => go(-1)} className="mo-switch rounded-full px-4 py-2">
-            Prev
-          </button>
-          <button type="button" onClick={() => go(1)} className="mo-switch rounded-full px-4 py-2">
-            Next
-          </button>
-          <Link href={`/motion/${p.slug}`} data-cursor-label={p.title} className="mo-switch rounded-full px-4 py-2">
-            Open
-          </Link>
+          {v !== "7" && nav}
         </div>
       </div>
     </section>
