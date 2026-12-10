@@ -370,21 +370,21 @@
    once, big, in the left column aligned to the image's bottom edge; phone:
    image, then name. Letters drop out / rise in (V1) on a switch only.
    --------------------------------------------------------------------------- */
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) {
   --pt: 130px;
   --pw: min(62vw, calc((100vh - 190px) * 4 / 3));
 }
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-title,
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-band,
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-meta { display: none; }
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-plane {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-kin-title,
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-kin-band,
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-kin-meta { display: none; }
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-kin-plane {
   top: var(--pt);
   left: auto;
   right: 40px;
   width: var(--pw);
   translate: none;
 }
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-k5 {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -396,9 +396,9 @@
 .mo-k5-name { grid-area: 1 / 1; }
 .mo-k5-l { display: inline-block; }
 @media (max-width: 767px) {
-  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) { --pt: 140px; --pw: calc(100vw - 48px); }
-  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-plane { right: 24px; }
-  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 {
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) { --pt: 140px; --pw: calc(100vw - 48px); }
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-kin-plane { right: 24px; }
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-k5 {
     left: 24px;
     top: calc(var(--pt) + var(--pw) * 0.75 + 20px);
     height: auto;
@@ -433,7 +433,7 @@
    Round 11 — K6 (default): K5's layout (the rules above cover data-v=6),
    the WebGL plane hidden, and the theatre stage in its place.
    --------------------------------------------------------------------------- */
-.mo-kin:is([data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-plane { display: none; }
+.mo-kin:is([data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-kin-plane { display: none; }
 .mo-k6-stage {
   top: var(--pt);
   right: 40px;
@@ -498,7 +498,7 @@
    the middle-left (desktop), below the stage on phones.
    --------------------------------------------------------------------------- */
 @media (min-width: 768px) {
-  .mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 {
+  .mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-k5 {
     top: calc(var(--pt) + var(--pw) * 0.375);
     height: auto;
     translate: 0 -50%;
@@ -507,7 +507,7 @@
   }
 }
 @media (max-width: 767px) {
-  .mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 { gap: 12px; }
+  .mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-k5 { gap: 12px; }
   .mo-kin .mo-k7-stage { font-size: 0.62rem; }
   .mo-kin .mo-k7-stack { font-size: 0.45rem; top: 86%; letter-spacing: 0.08em; }
   .mo-k7-caption { top: 4%; }
@@ -550,8 +550,8 @@
 }
 /* K7: the outgoing name drops out without holding its height (K5/K6 keep
    their round-10 behaviour). */
-.mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 h1 { position: relative; }
-.mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5-out { position: absolute; left: 0; top: 0; }
+.mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-k5 h1 { position: relative; }
+.mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"], [data-v="11"], [data-v="12"], [data-v="13"], [data-v="14"]) .mo-k5-out { position: absolute; left: 0; top: 0; }
 
 /* ---------------------------------------------------------------------------
    Round 12 — K8–K10 intros (K7 layout). The box is sized in JS to the
@@ -646,3 +646,7 @@
   .mo-kin [aria-label="Kinetic variant"] { font-size: 0.58rem; letter-spacing: 0.05em; gap: 0; }
   .mo-kin [aria-label="Kinetic variant"] .mo-switch-btn { padding: 4px 6px; }
 }
+
+/* Round 13 — K11–K14: the 3D stage fades in after its warm-up. */
+.mo-3d { border-color: transparent; opacity: 0; transition: opacity 0.35s; }
+.mo-3d[data-ready] { opacity: 1; }

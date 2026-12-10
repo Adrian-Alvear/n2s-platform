@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
 import { ProjectIntro } from "./intro";
+import { Stage3D } from "./stage3d";
 import { ProjectStory } from "./story";
 import { ProjectTheatre } from "./theatre";
 import type { Warp } from "./warp";
@@ -44,8 +45,13 @@ import type { Warp } from "./warp";
  *     for the media (./intro.tsx): K8 assemble (strips fold in and lock),
  *     K9 camera (push-in and pan, then the full frame), K10 mask (the image
  *     through the name, then a circle opens it). Whole image, never cropped.
+ *  K11–K14 (round 13; K11 the default): K7's layout, with 3D intros in one
+ *     shared, lazily loaded Canvas (./stage3d.tsx, ./scene3d/): K11 desk,
+ *     K12 car, K13 spaceship, K14 assemble. The screenshot (or name + stack)
+ *     ends readable on a screen in the scene.
  */
-const VARIANTS = ["8", "9", "10", "7", "6", "5", "4", "1", "2", "3"] as const;
+const VARIANTS = ["11", "12", "13", "14", "8", "9", "10", "7", "6", "5", "4", "1", "2", "3"] as const;
+const SCENE = { "11": "desk", "12": "car", "13": "ship", "14": "assemble" } as const;
 const INTRO = { "8": "assemble", "9": "camera", "10": "mask" } as const;
 
 /** One name split into letters for the K5 drop-out / rise-in. */
@@ -76,6 +82,16 @@ function Letters({ text, mode }: { text: string; mode: "in" | "out" }) {
   );
 }
 type Variant = (typeof VARIANTS)[number];
+
+/** Phones (narrow or touch) get K8's 2D intro instead of the 3D scenes: at
+ *  a 4× CPU slowdown the 3D added ~540 ms of long tasks to the load. */
+const PHONE = "(max-width: 767px), (pointer: coarse)";
+const subscribePhone = (cb: () => void) => {
+  const m = matchMedia(PHONE);
+  m.addEventListener("change", cb);
+  return () => m.removeEventListener("change", cb);
+};
+const isPhone = () => matchMedia(PHONE).matches;
 export function Kinetic({ projects }: { projects: Project[] }) {
   const [i, setI] = useState(0);
   const [prev, setPrev] = useState(-1);
@@ -89,11 +105,16 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "8";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "11";
+  /** Only K1–K5 use the WebGL warp; the others never load it (round 13),
+   *  so a 3D variant has exactly one WebGL context. */
+  const usesWarp = ["1", "2", "3", "4", "5"].includes(v);
+  const phone = useSyncExternalStore(subscribePhone, isPhone, () => false);
+  const force3d = params.get("3d") === "1";
 
   useEffect(() => {
     const el = canvas.current;
-    if (!el) return;
+    if (!el || !usesWarp) return;
     let dead = false;
     let made: Warp | null = null;
     const cancel = whenScrollIdle(() => {
@@ -114,7 +135,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
       made?.dispose();
       warp.current = null;
     };
-  }, [projects]);
+  }, [projects, usesWarp]);
 
   const go = useCallback(
     (dir: 1 | -1) => {
@@ -191,7 +212,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   );
   const p = projects[i]!;
   /** K7's layout (round 11b) carries its own Prev / Next / Open. */
-  const blockNav = ["7", "8", "9", "10"].includes(v);
+  const blockNav = ["7", "8", "9", "10", "11", "12", "13", "14"].includes(v);
   const nav = (
     <>
       <button type="button" onClick={() => go(-1)} className="mo-switch rounded-full px-4 py-2">
@@ -250,6 +271,12 @@ export function Kinetic({ projects }: { projects: Project[] }) {
 
       {v === "6" && <ProjectTheatre key={p.slug} project={p} />}
       {v === "7" && <ProjectStory key={p.slug} project={p} />}
+      {(v === "11" || v === "12" || v === "13" || v === "14") &&
+        (phone && !force3d ? (
+          <ProjectIntro key={`8-${p.slug}`} project={p} kind="assemble" />
+        ) : (
+          <Stage3D key="stage3d" project={p} kind={SCENE[v]} />
+        ))}
       {(v === "8" || v === "9" || v === "10") && (
         <ProjectIntro key={`${v}-${p.slug}`} project={p} kind={INTRO[v]} />
       )}
@@ -275,6 +302,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
         {blockNav && (
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">{nav}</div>
         )}
+        {blockNav && <div className="md:hidden">{toggle}</div>}
       </div>
 
       <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-end justify-between gap-6 p-6 md:p-10">
@@ -286,7 +314,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
           <p className="mt-2 text-sm leading-relaxed text-muted">{p.summary}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">
-          <div className="md:hidden">{toggle}</div>
+          {!blockNav && <div className="md:hidden">{toggle}</div>}
           {!blockNav && nav}
         </div>
       </div>
