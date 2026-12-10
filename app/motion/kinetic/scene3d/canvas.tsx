@@ -8,6 +8,8 @@ import type { Project } from "../../projects";
 import { Laptop, LAPTOP_END } from "./laptop";
 import { type Media, mediaFor, stillTexture } from "./media";
 import { Desk, type ScreenInfo, Ship } from "./models";
+import { Film, FILM_END } from "./film";
+import { Fog, FOG_END } from "./fog";
 import { Truck, TRUCK_END } from "./truck";
 import { type Clock, easeOut, END3D, fitScreen, type Kind3D, SCREEN_Y } from "./timeline";
 
@@ -24,7 +26,10 @@ import { type Clock, easeOut, END3D, fitScreen, type Kind3D, SCREEN_Y } from "./
  * rebuilt in round 14 (clay materials, a local Lightformer environment,
  * springs, the shared ScreenSurface that takes an image or a video).
  */
-const END: Record<Kind3D, number> = { ...END3D, car: TRUCK_END, assemble: LAPTOP_END };
+const END: Record<Kind3D, number> = { ...END3D, car: TRUCK_END, assemble: LAPTOP_END, film: FILM_END, fog: FOG_END };
+/** Kinds whose programs are already linked: later switches skip the
+ *  hidden warm-up frame, so the stage never blanks between projects. */
+const warmed = new Set<Kind3D>();
 
 /** Round 13 camera for K11/K13: eases from FROM to a fitted front view. */
 const FROM: Record<"desk" | "ship", [number, number, number]> = { desk: [1.6, 1.1, 2.6], ship: [0.9, -0.5, 2.2] };
@@ -102,7 +107,8 @@ function Studio() {
   );
 }
 
-function Scene({ project, kind, onReady }: { project: Project; kind: Kind3D; onReady: () => void }) {
+type SceneProps = { project: Project; projects: Project[]; index: number; kind: Kind3D; onReady: () => void };
+function Scene({ project, projects, index, kind, onReady }: SceneProps) {
   const { gl, scene, camera, invalidate } = useThree();
   const clock = useRef<Clock>({ t: 0 });
   const holder = useRef<THREE.Group>(null);
@@ -135,13 +141,16 @@ function Scene({ project, kind, onReady }: { project: Project; kind: Kind3D; onR
     void (async () => {
       // One hidden frame first, so the environment exists before compiling
       // (materials compiled without it would recompile when it appears).
-      show(holder.current, false);
-      invalidate();
-      await nextFrame();
-      if (dead || !holder.current) return;
-      if (loaded.tex) gl.initTexture(loaded.tex);
-      await warm(gl, holder.current, camera, scene, () => !dead);
-      if (dead) return;
+      if (!warmed.has(kind)) {
+        show(holder.current, false);
+        invalidate();
+        await nextFrame();
+        if (dead || !holder.current) return;
+        if (loaded.tex) gl.initTexture(loaded.tex);
+        await warm(gl, holder.current, camera, scene, () => !dead);
+        if (dead) return;
+        warmed.add(kind);
+      } else if (loaded.tex) gl.initTexture(loaded.tex);
       show(holder.current, true);
       invalidate();
       onReady();
@@ -162,6 +171,21 @@ function Scene({ project, kind, onReady }: { project: Project; kind: Kind3D; onR
   }, [loaded, media, kind, gl, scene, camera, invalidate, onReady]);
 
   if (!loaded) return null;
+  if (kind === "film" || kind === "fog") {
+    return (
+      <>
+        <hemisphereLight args={["#fff4e6", "#1c1c20", 1.4]} />
+        <directionalLight position={[-3, 4, 5]} intensity={1.2} />
+        <group ref={holder} visible={false}>
+          {kind === "film" ? (
+            <Film media={loaded.media} still={loaded.tex} clock={clock} />
+          ) : (
+            <Fog projects={projects} index={index} clock={clock} />
+          )}
+        </group>
+      </>
+    );
+  }
   if (kind === "assemble" || kind === "car") {
     const Model = kind === "assemble" ? Laptop : Truck;
     return (
@@ -189,7 +213,7 @@ function Scene({ project, kind, onReady }: { project: Project; kind: Kind3D; onR
   );
 }
 
-export default function Scene3D(props: { project: Project; kind: Kind3D; onReady: () => void }) {
+export default function Scene3D(props: SceneProps) {
   return (
     <Canvas
       frameloop="demand"

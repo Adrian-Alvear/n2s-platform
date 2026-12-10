@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { type RefObject, useEffect, useMemo } from "react";
+import { type RefObject, useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { type Media, playVideo } from "./media";
 import { type Clock, screenOn } from "./timeline";
@@ -88,6 +88,22 @@ const glowMat = () =>
     toneMapped: false,
   });
 
+/**
+ * The picture for a media, shared by every round-14+ screen: the loaded
+ * still (image, or a video's poster) at once, then, for a video, its
+ * texture once it can play. Consumers bind the result to their own
+ * material's map, so a swap never remounts a mesh.
+ */
+export function useMediaTexture(media: Media, still: THREE.Texture | null): THREE.Texture | null {
+  const invalidate = useThree((s) => s.invalidate);
+  const [video, setVideo] = useState<{ media: Media; tex: THREE.Texture } | null>(null);
+  useEffect(() => {
+    if (media.type !== "video") return;
+    return playVideo(media, (tex) => setVideo({ media, tex }), invalidate);
+  }, [media, invalidate]);
+  return video?.media === media ? video.tex : still;
+}
+
 export function ScreenSurface({
   media,
   still,
@@ -115,20 +131,12 @@ export function ScreenSurface({
   const haloTex = useMemo(() => haloTexture(w, h, pad), [w, h, pad]);
   useMemo(() => bindHalo(halo, haloTex), [halo, haloTex]);
 
-  // Show the still; for a video, swap to its texture once it can play.
+  // Show the still; for a video, its texture once it can play.
+  const tex = useMediaTexture(media, still);
   useEffect(() => {
-    setMap(mat, still);
+    setMap(mat, tex);
     invalidate();
-    if (media.type !== "video") return;
-    return playVideo(
-      media,
-      (t) => {
-        setMap(mat, t);
-        invalidate();
-      },
-      invalidate,
-    );
-  }, [mat, still, media, invalidate]);
+  }, [mat, tex, invalidate]);
 
   useFrame(() => {
     const { power, reveal } = screenOn(clock.current?.t ?? 0, on);

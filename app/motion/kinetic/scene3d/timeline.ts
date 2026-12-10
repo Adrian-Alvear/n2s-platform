@@ -2,8 +2,8 @@
  * K11–K14 (round 13): timing for the 3D intros. Pure helpers; the models
  * read `clock.t` (seconds since the intro started) every rendered frame.
  */
-export type Kind3D = "desk" | "car" | "ship" | "assemble";
-export const END3D: Record<Kind3D, number> = { desk: 2.4, car: 2.8, ship: 2.8, assemble: 2.8 };
+export type Kind3D = "desk" | "car" | "ship" | "assemble" | "film" | "fog";
+export const END3D: Record<Kind3D, number> = { desk: 2.4, car: 2.8, ship: 2.8, assemble: 2.8, film: 1.45, fog: 1.6 };
 export type Clock = { t: number };
 
 export const clamp = (v: number) => Math.min(1, Math.max(0, v));

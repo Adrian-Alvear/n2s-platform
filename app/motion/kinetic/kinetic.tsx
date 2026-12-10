@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
 import { ProjectIntro } from "./intro";
+import { Signature } from "./signature";
 import { Stage3D } from "./stage3d";
 import { ProjectStory } from "./story";
 import { ProjectTheatre } from "./theatre";
@@ -52,9 +53,14 @@ import type { Warp } from "./warp";
  *  Round 14: K14 (the default) and K12 rebuilt to feel premium: clay
  *     materials, springs, a camera dolly, a screen that powers on and takes
  *     an image or (next round) a video.
+ *  Round 15: K15 (the default) "signature stage", a DOM/SVG miniature of
+ *     each app (./signature.tsx); K16 "one film", one WebGL plane with a
+ *     shared grain/scanline look, negative-to-colour develop, a noise + bend
+ *     transition and a Bayer dither that resolves on hover; K17 "fog dive",
+ *     framed screens along Z in fog, the camera dives to the next.
  */
-const VARIANTS = ["14", "12", "11", "13", "8", "9", "10", "7", "6", "5", "4", "1", "2", "3"] as const;
-const SCENE = { "11": "desk", "12": "car", "13": "ship", "14": "assemble" } as const;
+const VARIANTS = ["15", "16", "17", "14", "12", "11", "13", "8", "9", "10", "7", "6", "5", "4", "1", "2", "3"] as const;
+const SCENE = { "11": "desk", "12": "car", "13": "ship", "14": "assemble", "16": "film", "17": "fog" } as const;
 const INTRO = { "8": "assemble", "9": "camera", "10": "mask" } as const;
 
 /** One name split into letters for the K5 drop-out / rise-in. */
@@ -108,7 +114,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "14";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "15";
   /** Only K1–K5 use the WebGL warp; the others never load it (round 13),
    *  so a 3D variant has exactly one WebGL context. */
   const usesWarp = ["1", "2", "3", "4", "5"].includes(v);
@@ -215,7 +221,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   );
   const p = projects[i]!;
   /** K7's layout (round 11b) carries its own Prev / Next / Open. */
-  const blockNav = ["7", "8", "9", "10", "11", "12", "13", "14"].includes(v);
+  const blockNav = ["7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17"].includes(v);
   const nav = (
     <>
       <button type="button" onClick={() => go(-1)} className="mo-switch rounded-full px-4 py-2">
@@ -274,11 +280,12 @@ export function Kinetic({ projects }: { projects: Project[] }) {
 
       {v === "6" && <ProjectTheatre key={p.slug} project={p} />}
       {v === "7" && <ProjectStory key={p.slug} project={p} />}
-      {(v === "11" || v === "12" || v === "13" || v === "14") &&
+      {v === "15" && <Signature key={p.slug} project={p} />}
+      {(v === "11" || v === "12" || v === "13" || v === "14" || v === "16" || v === "17") &&
         (phone && !force3d ? (
           <ProjectIntro key={`8-${p.slug}`} project={p} kind="assemble" />
         ) : (
-          <Stage3D key="stage3d" project={p} kind={SCENE[v]} />
+          <Stage3D key="stage3d" project={p} projects={projects} index={i} kind={SCENE[v]} />
         ))}
       {(v === "8" || v === "9" || v === "10") && (
         <ProjectIntro key={`${v}-${p.slug}`} project={p} kind={INTRO[v]} />
