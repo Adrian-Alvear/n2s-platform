@@ -1,34 +1,163 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import { memo, startTransition, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Project } from "../projects";
 
 /**
- * K15 "signature stage" (rounds 15–16, after Stas Bondar): the stage is a
+ * K15 "signature stage" (rounds 15–17, after Stas Bondar): the stage is a
  * miniature of what each app does, rebuilt in DOM/SVG/CSS. One timeline:
  * every element carries its start (--d) and, for a passing state, its end
- * (--e) on a single clock that starts when the miniature mounts (keyed per
- * project, so it replays on switch). Sequences run 6–10 s, then settle. No
- * JS loop; with reduced motion the animations are off and the base styles
- * are the settled frame (passing states are hidden by default).
+ * (--e), on a clock that starts when its layer starts running. Sequences
+ * run 6–9 s, then settle. No JS loop; with reduced motion the animations
+ * are off and the base styles are the settled frame (passing states are
+ * hidden by default).
+ *
+ * Round 17: each miniature is mounted once, in idle time, into its own
+ * layer and stays laid out but hidden. A switch flips data-state on two
+ * layers, which styles only those two elements (no CSS rule hangs
+ * descendants off data-state), and restarts the new layer's CSS animations
+ * through the Web Animations API (currentTime 0, play) instead of
+ * re-styling its subtree: no DOM work, no layout, almost no style work.
+ * The old layer keeps running as it fades out, then its animations pause.
+ * Hover pauses the running layer the same way; the progress line and the
+ * replay button sit under the window.
  *
  * Content rule: every word and number is copied from lib/work-data.ts, the
  * project's screenshots in public/work/, or (Still) the real app's own
- * screenshots and key bindings in its repo. Projects with no screenshot
- * (Feed, keyhints, the family dashboard) are labelled sketches built only
- * from work-data phrases, with grey bars where real content would go.
+ * screenshots, key bindings and demo pages in its repo. Projects with no
+ * screenshot (Feed, keyhints, the family dashboard) are labelled sketches
+ * built only from work-data phrases, with grey bars where real content
+ * would go.
  */
 const at = (s: number, extra?: CSSProperties) => ({ "--d": `${s}s`, ...extra }) as CSSProperties;
 /** A passing state: shown from d to e (seconds), hidden before and after. */
 const span = (d: number, e: number) => ({ "--d": `${d}s`, "--e": `${e}s` }) as CSSProperties;
 
-export function Signature({ project }: { project: Project }) {
-  const Mini = MINIS[project.slug];
+/** Sequence length per miniature (s): the progress line runs this long. */
+const LEN: Record<string, number> = {
+  still: 8.6,
+  axa: 6.6,
+  launches: 8.0,
+  "morning-brief": 8.4,
+  feed: 8.2,
+  keyhints: 8.0,
+  "family-dashboard": 8.4,
+};
+/** How long the outgoing layer keeps running while it fades out. */
+const LEAVE_MS = 320;
+
+/** Run `fn` after `delay` ms, in an idle period; returns a cancel. */
+function later(fn: () => void, delay: number) {
+  let idle = 0;
+  const t = window.setTimeout(() => {
+    if ("requestIdleCallback" in window) idle = window.requestIdleCallback(fn, { timeout: 2000 });
+    else fn();
+  }, delay);
+  return () => {
+    clearTimeout(t);
+    if (idle) window.cancelIdleCallback(idle);
+  };
+}
+/** Restart every CSS animation in a layer (its own fade included). */
+function restart(layer: HTMLElement | null | undefined) {
+  for (const a of layer?.getAnimations({ subtree: true }) ?? []) {
+    a.currentTime = 0;
+    a.play();
+  }
+}
+/** Pause (hover, hidden) or resume a layer's animations where they are;
+ *  finished ones are left alone, since play() would rewind them. */
+function hold(layer: HTMLElement | null | undefined, paused: boolean) {
+  for (const a of layer?.getAnimations({ subtree: true }) ?? []) {
+    if (paused && a.playState === "running") a.pause();
+    if (!paused && a.playState === "paused") a.play();
+  }
+}
+const running = (stage: HTMLElement | null) => stage?.querySelector<HTMLElement>('.sg-layer[data-state="run"]');
+
+export function SignatureStage({ projects, index }: { projects: Project[]; index: number }) {
+  const n = projects.length;
+  const [mounted, setMounted] = useState<number[]>(() => [index]);
+  const [shown, setShown] = useState(index);
+  const [leaving, setLeaving] = useState(-1);
+  const stage = useRef<HTMLDivElement>(null);
+  // A switch, noticed while rendering: the old layer leaves, the new one
+  // runs (mounted now if idle time has not reached it yet).
+  if (shown !== index) {
+    setShown(index);
+    setLeaving(shown);
+    if (!mounted.includes(index)) setMounted([...mounted, index]);
+  }
+  useEffect(() => {
+    if (leaving < 0) return;
+    const t = window.setTimeout(() => setLeaving(-1), LEAVE_MS);
+    return () => clearTimeout(t);
+  }, [leaving, index]);
+  // Mount the rest one at a time, nearest first, well after a switch.
+  useEffect(() => {
+    const next = [1, -1, 2, -2, 3, -3].map((o) => (index + o + n * 4) % n).find((k) => !mounted.includes(k));
+    if (next === undefined) return;
+    return later(() => startTransition(() => setMounted((m) => (m.includes(next) ? m : [...m, next]))), mounted.length === 1 ? 1600 : 1200);
+  }, [index, mounted, n]);
   return (
-    <div className="mo-k6-stage mo-sg absolute" data-slug={project.slug} aria-hidden="true">
-      {Mini ? <Mini /> : <Fallback project={project} />}
+    <div
+      ref={stage}
+      className="mo-k6-stage mo-sg absolute"
+      data-slug={projects[index]!.slug}
+      onPointerOver={(e) => e.pointerType === "mouse" && hold(running(stage.current), !(e.target as Element).closest(".sg-replay"))}
+      onPointerLeave={(e) => e.pointerType === "mouse" && hold(running(stage.current), false)}
+    >
+      {mounted.map((k) => (
+        <Layer key={projects[k]!.slug} project={projects[k]!} state={k === index ? "run" : k === leaving ? "leave" : "off"} />
+      ))}
+      <button
+        type="button"
+        className="sg-replay"
+        aria-label="Replay the animation"
+        title="Replay"
+        onClick={() => restart(running(stage.current))}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5" />
+        </svg>
+      </button>
     </div>
   );
+}
+
+const Layer = memo(function Layer({ project, state }: { project: Project; state: "run" | "leave" | "off" }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (state === "run") restart(ref.current);
+    if (state === "off") hold(ref.current, true);
+  }, [state]);
+  return (
+    <div ref={ref} className="sg-layer" data-state={state} aria-hidden="true">
+      <div className="sg-frame">
+        <Body project={project} />
+      </div>
+      <div className="sg-progress" style={{ "--len": `${LEN[project.slug] ?? 6}s` } as CSSProperties}>
+        <i />
+      </div>
+    </div>
+  );
+});
+const Body = memo(function Body({ project }: { project: Project }) {
+  const Mini = MINIS[project.slug];
+  return Mini ? <Mini /> : <Fallback project={project} />;
+});
+
+/** The pointer, where a person would act: a path of keyframes per miniature. */
+function Cursor({ path }: { path: string }) {
+  return (
+    <svg className="sg-cur" style={{ animationName: path }} viewBox="0 0 16 20">
+      <path d="M1.5 1.5v14l3.6-3.3 2.6 6 2.3-1-2.6-5.9h4.9z" />
+    </svg>
+  );
+}
+/** A click ring at (x, y) in frame units, at time d. */
+function Click({ x, y, d }: { x: number; y: number; d: number }) {
+  return <span className="sg-click" style={{ left: `${x}cqw`, top: `${y}cqw`, "--d": `${d}s` } as CSSProperties} />;
 }
 
 function Sketch({ children }: { children: ReactNode }) {
@@ -136,7 +265,7 @@ function Lane({ row, d }: { row: LaneRow; d: number }) {
               <em>{status}</em>
               <i>{time}</i>
             </div>
-            <div className={`sg-type ${detail.startsWith("←") ? "sg-done" : ""}`} style={at(i === 0 ? d + 0.2 : t + 0.1)}>
+            <div className={`sg-in ${detail.startsWith("←") ? "sg-done" : ""}`} style={at(i === 0 ? d + 0.2 : t + 0.1)}>
               {detail}
             </div>
           </div>
@@ -340,6 +469,7 @@ function Launches() {
           <span>Falcon 9 · SpaceX · Vandenberg</span>
           <small>Oct 6, 2026 · 08:17 UTC</small>
           <div className="sg-btn sg-press" style={at(3.9)}>
+            <i className="sg-hov sg-until" style={span(3.35, 4.4)} />
             Open mission story →
           </div>
         </div>
@@ -356,7 +486,7 @@ function Launches() {
         </div>
       </div>
       {/* Scene B: the mission story (the settled frame). */}
-      <div className="sg-scene sg-in" style={at(SWITCH)}>
+      <div className="sg-scene sg-scene-b sg-in" style={at(SWITCH)}>
         <div className="sg-brand">← GLOBE</div>
         <div className="sg-next">
           <small>NEXT</small>
@@ -444,6 +574,8 @@ function Launches() {
           </div>
         </div>
       </div>
+      <Cursor path="sg-cur-launches" />
+      <Click x={13.7} y={57.3} d={3.85} />
     </div>
   );
 }
@@ -508,12 +640,13 @@ function Brief() {
   );
 }
 
-/* ==== Still (public/work/still/*, the app's own shots in browser-fx) ==== */
-const T_CMD = 1.5;
-const T_SET = 4.3;
-const T_HOME2 = 6.0;
-const T_READ = 7.0;
-const T_BACK = 8.4;
+/* ==== Still: the app's own start page, sidebar, command bar, settings and
+   demo pages (public/work/still/*; browser-fx shots/ and tools/shots.py) == */
+const S_CMD = 1.2; // Ctrl+K: the command bar
+const S_GO = 3.7; // ↵ on Listening room: switch to that tab, in Work
+const S_BACK = 5.3; // Ctrl+1: back to the Personal space
+const S_SET = 6.3; // Ctrl+,: Settings
+const S_HOME = 7.9; // Alt+←: the start page again
 function Home() {
   return (
     <div className="sg-home">
@@ -603,93 +736,106 @@ function Settings() {
   );
 }
 function Still() {
+  const work = span(S_GO, S_BACK);
   return (
     <div className="sg-browser">
-      <aside className="sg-in" style={at(0)}>
+      <aside>
         <div className="sg-chrome">▯ ‹ › ↻</div>
         <div className="sg-url">
           <States
             steps={[
               [0, "⌕ Search or enter address"],
-              [T_SET, "⌕ Settings"],
-              [T_HOME2, "⌕ Search or enter address"],
-              [T_READ, "◎ data:text/html,%3C%2…"],
-              [T_BACK, "⌕ Search or enter address"],
+              [S_GO, "◎ Listening room"],
+              [S_BACK, "⌕ Search or enter address"],
+              [S_SET, "⌕ Settings"],
+              [S_HOME, "⌕ Search or enter address"],
             ]}
           />
         </div>
         <div className="sg-ess">◎</div>
-        <div className="sg-space-name">⌄ 🌿 Personal</div>
+        <div className="sg-space-name">
+          <States
+            steps={[
+              [0, "⌄ 🌿 Personal"],
+              [S_GO, "⌄ 🌊 Work"],
+              [S_BACK, "⌄ 🌿 Personal"],
+            ]}
+          />
+        </div>
         <div className="sg-tabs">
-          <span className="sg-tab-hl" />
-          <div className="sg-tabrow">◎ Reading list</div>
-          <div className="sg-tabrow">◎ Field notes</div>
-          <div className="sg-tabrow">
-            <States
-              steps={[
-                [0, "◎ New tab"],
-                [T_SET, "⚙ Settings"],
-                [T_HOME2, "◎ New tab"],
-              ]}
-            />
+          <div className="sg-away" style={work}>
+            <div className="sg-tabrow">◎ Reading list</div>
+            <div className="sg-tabrow">◎ Field notes</div>
+            <div className="sg-tabrow" data-on="">
+              <States
+                steps={[
+                  [0, "◎ New tab"],
+                  [S_SET, "⚙ Settings"],
+                  [S_HOME, "◎ New tab"],
+                ]}
+              />
+            </div>
+            <div className="sg-tabrow sg-muted">+ New tab</div>
           </div>
-          <div className="sg-tabrow sg-muted">+ New tab</div>
+          <div className="sg-until" style={work}>
+            <div className="sg-tabrow" data-on="">
+              ◎ Listening room
+            </div>
+            <div className="sg-tabrow sg-muted">+ New tab</div>
+          </div>
         </div>
         <div className="sg-dock">
-          <span>🌿</span>
-          <span>🌊</span>
+          <span className="sg-dock-i">
+            <i className="sg-away" style={work} />
+            🌿
+          </span>
+          <span className="sg-dock-i">
+            <i className="sg-until" style={work} />
+            🌊
+          </span>
           <span>+</span>
           <span className="sg-dock-r">↓ ✦ ◉ ⚙</span>
         </div>
       </aside>
       <main>
-        <div className="sg-pane sg-until" style={span(0, T_SET)}>
-          <Home />
-        </div>
-        <div className="sg-pane sg-until" style={span(T_SET, T_HOME2)}>
-          <Settings />
-        </div>
-        <div className="sg-pane sg-until" style={span(T_HOME2, T_READ)}>
-          <Home />
-        </div>
-        <div className="sg-pane sg-light sg-until" style={span(T_READ, T_BACK)}>
+        <Home />
+        <div className="sg-pane sg-warm sg-until" style={work}>
           <div className="sg-page">
-            <h4>Reading list</h4>
-            <p>Essays and papers saved for a quiet afternoon.</p>
+            <h4>Listening room</h4>
+            <p>Albums to play next.</p>
           </div>
         </div>
-        <div className="sg-pane sg-in" style={at(T_BACK)}>
-          <Home />
+        <div className="sg-pane sg-opaque sg-until" style={span(S_SET, S_HOME)}>
+          <Settings />
         </div>
-        <div className="sg-pane sg-dim sg-until" style={span(T_CMD + 0.1, T_SET - 0.4)} />
-        <div className="sg-cmd sg-until" style={span(T_CMD + 0.1, T_SET - 0.4)}>
+        <div className="sg-pane sg-dim sg-until" style={span(S_CMD, S_GO)} />
+        <div className="sg-cmd sg-until" style={span(S_CMD, S_GO)}>
           <div className="sg-cmd-in">
             ⌕{" "}
-            <span className="sg-type" style={at(T_CMD + 0.5, { "--n": 3, "--dur": "0.5s" } as CSSProperties)}>
+            <span className="sg-type" style={at(S_CMD + 0.35, { "--n": 3, "--dur": "0.48s" } as CSSProperties)}>
               lis
             </span>
           </div>
-          <div className="sg-cmd-rows sg-in" style={at(T_CMD + 1.0)}>
-            <span className="sg-cmd-hl" />
+          <div className="sg-cmd-rows sg-in" style={at(S_CMD + 0.95)}>
+            <span className="sg-cmd-hl" style={at(S_CMD + 1.75)} />
             <div className="sg-cmd-row">
               <span>⌕ lis</span>
               <small>Search DuckDuckGo</small>
             </div>
             <div className="sg-cmd-row">
-              <span>▭ data:text/html,%3C%21doctype…</span>
-              <small className="sg-wide">Switch to tab · 🌊 Work</small>
+              <span>▭ Listening room</span>
+              <small>Switch to tab · 🌊 Work</small>
             </div>
           </div>
           <div className="sg-cmd-foot">↑↓ select · ↵ open · &gt; commands · esc close</div>
         </div>
       </main>
-      <Keys keys={["Ctrl", "K"]} label="command bar" d={0.8} e={2.0} />
-      <Keys keys={["↓"]} label="select" d={2.7} e={3.5} />
-      <Keys keys={["esc"]} label="close" d={3.5} e={4.15} />
-      <Keys keys={["Ctrl", ","]} label="settings" d={4.15} e={5.3} />
-      <Keys keys={["Alt", "←"]} label="back" d={T_HOME2 - 0.4} e={T_HOME2 + 0.8} />
-      <Keys keys={["Ctrl", "Tab"]} label="next tab" d={T_READ - 0.4} e={T_READ + 0.9} />
-      <Keys keys={["Ctrl", "Shift", "Tab"]} label="previous tab" d={T_BACK - 0.4} e={T_BACK + 0.8} />
+      <Keys keys={["Ctrl", "K"]} label="command bar" d={0.55} e={1.6} />
+      <Keys keys={["↓"]} label="select" d={2.6} e={3.3} />
+      <Keys keys={["↵"]} label="switch to tab" d={3.3} e={4.2} />
+      <Keys keys={["Ctrl", "1"]} label="Personal" d={S_BACK - 0.45} e={S_BACK + 0.6} />
+      <Keys keys={["Ctrl", ","]} label="settings" d={S_SET - 0.45} e={S_SET + 0.7} />
+      <Keys keys={["Alt", "←"]} label="back" d={S_HOME - 0.45} e={S_HOME + 0.8} />
     </div>
   );
 }
@@ -763,6 +909,11 @@ function Feed() {
         <b>Your interests</b>
         <small>A vocabulary learned from the data, shown with where each word came from, and removable.</small>
       </div>
+      <Cursor path="sg-cur-feed" />
+      <Click x={40} y={24} d={1.65} />
+      <Click x={13} y={4.5} d={3.45} />
+      <Click x={21.8} y={4.5} d={5.25} />
+      <Click x={5.4} y={4.5} d={7.25} />
     </div>
   );
 }
@@ -870,6 +1021,9 @@ function Family() {
           <FamilyTiles />
         </div>
       </div>
+      <Cursor path="sg-cur-family" />
+      <Click x={14.5} y={8.2} d={5.05} />
+      <Click x={6.5} y={8.2} d={7.45} />
     </div>
   );
 }

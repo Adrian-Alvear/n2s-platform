@@ -48,6 +48,7 @@ export function MotionCursor() {
     const label = labelRef.current;
     if (!el || !label || !matchMedia("(pointer: fine)").matches) return;
     const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const root = document.documentElement;
     const target = { x: -100, y: -100 };
     const pos = { x: -100, y: -100 };
     let raf = 0;
@@ -75,7 +76,13 @@ export function MotionCursor() {
       if (e.pointerType !== "mouse" && e.pointerType !== "pen") return;
       target.x = e.clientX;
       target.y = e.clientY;
-      el.dataset.on = "";
+      if (!("on" in el.dataset)) {
+        el.dataset.on = "";
+        // Hides the system cursor (motion.css). On <html>, not :root:has():
+        // a :has() followed by a universal * made every DOM insertion on the
+        // page restyle every element (round 17, the K15 switch hitch).
+        root.dataset.moCursor = "";
+      }
       const s = stateFor(e.target as Element);
       if (s.state !== el.dataset.state || label.textContent !== s.label) {
         el.dataset.state = s.state;
@@ -93,6 +100,7 @@ export function MotionCursor() {
     };
     const onLeave = () => {
       delete el.dataset.on;
+      delete root.dataset.moCursor;
     };
 
     addEventListener("pointermove", onMove, { passive: true });
@@ -101,6 +109,7 @@ export function MotionCursor() {
       cancelAnimationFrame(raf);
       removeEventListener("pointermove", onMove);
       document.documentElement.removeEventListener("pointerleave", onLeave);
+      delete root.dataset.moCursor;
     };
   }, []);
 

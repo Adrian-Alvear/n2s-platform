@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStor
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
 import { ProjectIntro } from "./intro";
-import { Signature } from "./signature";
+import { SignatureStage } from "./signature";
 import { Stage3D } from "./stage3d";
 import { ProjectStory } from "./story";
 import { ProjectTheatre } from "./theatre";
@@ -280,7 +280,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
 
       {v === "6" && <ProjectTheatre key={p.slug} project={p} />}
       {v === "7" && <ProjectStory key={p.slug} project={p} />}
-      {v === "15" && <Signature key={p.slug} project={p} />}
+      {v === "15" && <SignatureStage projects={projects} index={i} />}
       {(v === "11" || v === "12" || v === "13" || v === "14" || v === "16" || v === "17") &&
         (phone && !force3d ? (
           <ProjectIntro key={`8-${p.slug}`} project={p} kind="assemble" />
