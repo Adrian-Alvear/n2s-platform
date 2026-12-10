@@ -370,21 +370,21 @@
    once, big, in the left column aligned to the image's bottom edge; phone:
    image, then name. Letters drop out / rise in (V1) on a switch only.
    --------------------------------------------------------------------------- */
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) {
   --pt: 130px;
   --pw: min(62vw, calc((100vh - 190px) * 4 / 3));
 }
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-title,
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-band,
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-meta { display: none; }
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-plane {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-title,
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-band,
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-meta { display: none; }
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-plane {
   top: var(--pt);
   left: auto;
   right: 40px;
   width: var(--pw);
   translate: none;
 }
-.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-k5 {
+.mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -396,9 +396,9 @@
 .mo-k5-name { grid-area: 1 / 1; }
 .mo-k5-l { display: inline-block; }
 @media (max-width: 767px) {
-  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) { --pt: 140px; --pw: calc(100vw - 48px); }
-  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-kin-plane { right: 24px; }
-  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"]) .mo-k5 {
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) { --pt: 140px; --pw: calc(100vw - 48px); }
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-plane { right: 24px; }
+  .mo-kin:is([data-v="5"], [data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 {
     left: 24px;
     top: calc(var(--pt) + var(--pw) * 0.75 + 20px);
     height: auto;
@@ -433,7 +433,7 @@
    Round 11 — K6 (default): K5's layout (the rules above cover data-v=6),
    the WebGL plane hidden, and the theatre stage in its place.
    --------------------------------------------------------------------------- */
-.mo-kin:is([data-v="6"], [data-v="7"]) .mo-kin-plane { display: none; }
+.mo-kin:is([data-v="6"], [data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-kin-plane { display: none; }
 .mo-k6-stage {
   top: var(--pt);
   right: 40px;
@@ -498,7 +498,7 @@
    the middle-left (desktop), below the stage on phones.
    --------------------------------------------------------------------------- */
 @media (min-width: 768px) {
-  .mo-kin[data-v="7"] .mo-k5 {
+  .mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 {
     top: calc(var(--pt) + var(--pw) * 0.375);
     height: auto;
     translate: 0 -50%;
@@ -507,7 +507,7 @@
   }
 }
 @media (max-width: 767px) {
-  .mo-kin[data-v="7"] .mo-k5 { gap: 12px; }
+  .mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 { gap: 12px; }
   .mo-kin .mo-k7-stage { font-size: 0.62rem; }
   .mo-kin .mo-k7-stack { font-size: 0.45rem; top: 86%; letter-spacing: 0.08em; }
   .mo-k7-caption { top: 4%; }
@@ -550,5 +550,99 @@
 }
 /* K7: the outgoing name drops out without holding its height (K5/K6 keep
    their round-10 behaviour). */
-.mo-kin[data-v="7"] .mo-k5 h1 { position: relative; }
-.mo-kin[data-v="7"] .mo-k5-out { position: absolute; left: 0; top: 0; }
+.mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5 h1 { position: relative; }
+.mo-kin:is([data-v="7"], [data-v="8"], [data-v="9"], [data-v="10"]) .mo-k5-out { position: absolute; left: 0; top: 0; }
+
+/* ---------------------------------------------------------------------------
+   Round 12 — K8–K10 intros (K7 layout). The box is sized in JS to the
+   screenshot's own aspect ratio, so nothing is cropped.
+   --------------------------------------------------------------------------- */
+.mo-intro { border-color: transparent; }
+.mo-intro-box { position: absolute; border-radius: 8px; }
+.mo-intro-img { display: block; width: 100%; height: 100%; }
+.mo-intro-full { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; }
+.mo-intro-strip {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  background-repeat: no-repeat;
+  transform-origin: 50% 0;
+  opacity: 0;
+}
+.mo-intro[data-kind="assemble"] .mo-intro-full { opacity: 0; }
+.mo-intro-caption { position: absolute; left: 5%; right: 5%; text-align: center; opacity: 0; }
+.mo-intro-chips {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 8%;
+  border: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+  border-radius: 8px;
+}
+.mo-intro-chip {
+  border: 1px solid color-mix(in oklab, var(--foreground) 35%, transparent);
+  border-radius: 999px;
+  padding: 0.45em 1em;
+  font-family: ui-monospace, monospace;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  transform-origin: 50% 0;
+  opacity: 0;
+}
+.mo-intro[data-kind="camera"] .mo-intro-box,
+.mo-intro[data-kind="mask"] .mo-intro-box { overflow: hidden; }
+.mo-intro-cam { transform-origin: 0 0; border-radius: 0; }
+.mo-intro-stackbig {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 8%;
+  text-align: center;
+  font-family: ui-monospace, monospace;
+  font-size: clamp(0.8rem, 2.2vw, 1.6rem);
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  border: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+  border-radius: 8px;
+}
+.mo-intro-marks { position: absolute; inset: 4%; pointer-events: none; opacity: 0; }
+.mo-intro-marks i {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: var(--foreground);
+  border-style: solid;
+  border-width: 0;
+}
+.mo-intro-marks i:nth-child(1) { left: 0; top: 0; border-left-width: 1px; border-top-width: 1px; }
+.mo-intro-marks i:nth-child(2) { right: 0; top: 0; border-right-width: 1px; border-top-width: 1px; }
+.mo-intro-marks i:nth-child(3) { left: 0; bottom: 0; border-left-width: 1px; border-bottom-width: 1px; }
+.mo-intro-marks i:nth-child(4) { right: 0; bottom: 0; border-right-width: 1px; border-bottom-width: 1px; }
+.mo-intro-name {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  color: var(--foreground);
+  opacity: 0;
+}
+.mo-intro-name[data-shot] {
+  color: transparent;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+@media (max-width: 767px) {
+  /* Ten variants: keep the toggle to one compact row on phones. */
+  .mo-kin [aria-label="Kinetic variant"] { font-size: 0.58rem; letter-spacing: 0.05em; gap: 0; }
+  .mo-kin [aria-label="Kinetic variant"] .mo-switch-btn { padding: 4px 6px; }
+}

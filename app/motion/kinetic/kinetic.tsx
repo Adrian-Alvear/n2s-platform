@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import type { Project } from "../projects";
 import { whenScrollIdle } from "../scroll-idle";
+import { ProjectIntro } from "./intro";
 import { ProjectStory } from "./story";
 import { ProjectTheatre } from "./theatre";
 import type { Warp } from "./warp";
@@ -38,8 +39,14 @@ import type { Warp } from "./warp";
  *     readable beats (./story.tsx), the screenshot growing in as one of
  *     them; click to skip. The project block sits middle-left, with its own
  *     Prev / Next / Open.
+ *     Round 12 verdict: K7's layout kept, its story animation dropped.
+ *  K8–K10 (round 12; K8 the default): K7's layout, with three short intros
+ *     for the media (./intro.tsx): K8 assemble (strips fold in and lock),
+ *     K9 camera (push-in and pan, then the full frame), K10 mask (the image
+ *     through the name, then a circle opens it). Whole image, never cropped.
  */
-const VARIANTS = ["7", "6", "5", "4", "1", "2", "3"] as const;
+const VARIANTS = ["8", "9", "10", "7", "6", "5", "4", "1", "2", "3"] as const;
+const INTRO = { "8": "assemble", "9": "camera", "10": "mask" } as const;
 
 /** One name split into letters for the K5 drop-out / rise-in. */
 function Letters({ text, mode }: { text: string; mode: "in" | "out" }) {
@@ -82,7 +89,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const q = params.get("v");
-  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "7";
+  const v: Variant = VARIANTS.includes(q as Variant) ? (q as Variant) : "8";
 
   useEffect(() => {
     const el = canvas.current;
@@ -124,7 +131,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
         clearTimeout(settle.current);
         settle.current = window.setTimeout(() => delete el.dataset.moving, 1250);
       }
-      if (projects[next]?.shot && v !== "6" && v !== "7")
+      if (projects[next]?.shot && ["1", "2", "3", "4", "5"].includes(v))
         void warp.current?.show(next, !reduced && !!projects[prev]?.shot);
     },
     [projects, v],
@@ -167,7 +174,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
     <div
       role="group"
       aria-label="Kinetic variant"
-      className="mo-switch flex gap-1 rounded-full px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase"
+      className="mo-switch flex flex-wrap gap-1 rounded-3xl px-2 py-1.5 font-mono text-xs tracking-[0.15em] uppercase"
     >
       {VARIANTS.map((k) => (
         <button
@@ -183,6 +190,8 @@ export function Kinetic({ projects }: { projects: Project[] }) {
     </div>
   );
   const p = projects[i]!;
+  /** K7's layout (round 11b) carries its own Prev / Next / Open. */
+  const blockNav = ["7", "8", "9", "10"].includes(v);
   const nav = (
     <>
       <button type="button" onClick={() => go(-1)} className="mo-switch rounded-full px-4 py-2">
@@ -241,6 +250,9 @@ export function Kinetic({ projects }: { projects: Project[] }) {
 
       {v === "6" && <ProjectTheatre key={p.slug} project={p} />}
       {v === "7" && <ProjectStory key={p.slug} project={p} />}
+      {(v === "8" || v === "9" || v === "10") && (
+        <ProjectIntro key={`${v}-${p.slug}`} project={p} kind={INTRO[v]} />
+      )}
 
       <div className="mo-k5 absolute hidden">
         <p className="font-mono text-xs text-muted">
@@ -260,7 +272,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
             {p.summary}
           </p>
         </div>
-        {v === "7" && (
+        {blockNav && (
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">{nav}</div>
         )}
       </div>
@@ -275,7 +287,7 @@ export function Kinetic({ projects }: { projects: Project[] }) {
         </div>
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs tracking-[0.2em] uppercase">
           <div className="md:hidden">{toggle}</div>
-          {v !== "7" && nav}
+          {!blockNav && nav}
         </div>
       </div>
     </section>
