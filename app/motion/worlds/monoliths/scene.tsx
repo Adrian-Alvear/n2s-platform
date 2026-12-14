@@ -123,15 +123,15 @@ function Floor({ tier }: { tier: SceneTier }) {
           resolution={tier === "high" ? 1024 : 512}
           blur={[420, 140]}
           mixBlur={1}
-          mixStrength={6}
+          mixStrength={26}
           mixContrast={1.1}
           roughness={0.9}
           depthScale={1.1}
           minDepthThreshold={0.3}
           maxDepthThreshold={1.3}
-          color="#09090a"
+          color="#1a1a1d"
           metalness={0.55}
-          mirror={0.6}
+          mirror={0.75}
         />
       )}
     </mesh>
