@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ComponentType, useCallback, useEffect, useState } from "react";
+import { type ComponentType, type ReactNode, useCallback, useEffect, useState } from "react";
 import { detectTier, reducedMotion, type Tier } from "./quality";
-import { INTRO_S, makeRig, type Rig, setOut, setPointer, setTarget, skipIntro, startIntro } from "./rig";
+import { makeRig, type Rig, setOut, setPointer, setTarget, skipIntro, startIntro } from "./rig";
 import { pad, PROJECT_COUNT, type Stop, STOPS } from "./stops";
 import "./worlds.css";
 
@@ -31,15 +31,21 @@ export function WorldShell({
   panel = "overlay",
   accent,
   room = false,
+  introS,
+  extra,
 }: {
   name: string;
   Scene: ComponentType<SceneProps>;
   panel?: "overlay" | "phone";
   accent: string;
   room?: boolean;
+  /** Intro length in seconds; the shared default when left out. */
+  introS?: number;
+  /** Demo-specific controls drawn in the frame (the Desk's sound toggle). */
+  extra?: (rig: Rig) => ReactNode;
 }) {
   const [tier, setTier] = useState<Tier | null>(null);
-  const [rig] = useState<Rig>(() => makeRig(typeof window !== "undefined" && reducedMotion()));
+  const [rig] = useState<Rig>(() => makeRig(typeof window !== "undefined" && reducedMotion(), introS));
   const [index, setIndex] = useState(0);
   const [ready, setReady] = useState(false);
   const [introDone, setIntroDone] = useState(false);
@@ -81,7 +87,7 @@ export function WorldShell({
   // The first panel arrives part-way through the intro, or at once if skipped.
   useEffect(() => {
     if (!ready || introDone) return;
-    const t = setTimeout(() => setIntroDone(true), rig.reduced ? 0 : INTRO_S * 520);
+    const t = setTimeout(() => setIntroDone(true), rig.reduced ? 0 : rig.introS * 520);
     return () => clearTimeout(t);
   }, [ready, introDone, rig]);
 
@@ -225,6 +231,7 @@ export function WorldShell({
           </div>
         </nav>
       )}
+      {tier !== "poster" && ready && extra?.(rig)}
       {tier !== "poster" && ready && !touched && <p className="wd-mono wd-hint">Scroll, swipe or ← → · Esc to leave</p>}
     </div>
   );

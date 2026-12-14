@@ -15,6 +15,8 @@ export type Rig = {
   /** 0 → 1 over the intro; 1 once skipped or done. */
   intro: number;
   introT0: number;
+  /** Intro length in seconds (INTRO_S unless a demo asks for longer). */
+  introS: number;
   reduced: boolean;
   /** Pointer, -1…1, for a slight parallax (never on reduced motion). */
   px: number;
@@ -29,8 +31,8 @@ export type Rig = {
 
 export const INTRO_S = 3.6;
 
-export function makeRig(reduced: boolean): Rig {
-  return { index: 0, p: 0, from: 0, t0: 0, dur: 0, intro: reduced ? 1 : 0, introT0: -1, reduced, px: 0, py: 0, out: 0, o: 0, oFrom: 0, oT0: 0, oDur: 0 };
+export function makeRig(reduced: boolean, introS = INTRO_S): Rig {
+  return { index: 0, p: 0, from: 0, t0: 0, dur: 0, intro: reduced ? 1 : 0, introT0: -1, introS, reduced, px: 0, py: 0, out: 0, o: 0, oFrom: 0, oT0: 0, oDur: 0 };
 }
 
 /** Soft in, long soft out: a quintic-ish blend that never snaps. */
@@ -53,7 +55,7 @@ export function setTarget(rig: Rig, index: number, now = performance.now()) {
 
 /** Advance the clock; returns true while something is still moving. */
 export function stepRig(rig: Rig, now = performance.now()) {
-  if (rig.introT0 >= 0 && rig.intro < 1) rig.intro = clamp01((now - rig.introT0) / (INTRO_S * 1000));
+  if (rig.introT0 >= 0 && rig.intro < 1) rig.intro = clamp01((now - rig.introT0) / (rig.introS * 1000));
   if (rig.p !== rig.index) {
     const t = rig.dur <= 0 ? 1 : clamp01((now - rig.t0) / rig.dur);
     rig.p = rig.from + (rig.index - rig.from) * ease(t);

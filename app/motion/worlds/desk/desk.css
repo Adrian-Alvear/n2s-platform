@@ -9,7 +9,7 @@
 .ds-screen[data-on] { opacity: 1; filter: none; }
 .ds-screen button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 
-.ds-nav { display: flex; flex-direction: column; padding: 44px 34px; border-right: 1px solid #ffffff12; }
+.ds-nav { position: relative; display: flex; flex-direction: column; padding: 44px 34px; border-right: 1px solid #ffffff12; }
 .ds-brand { font-size: 30px; font-weight: 500; letter-spacing: -.03em; }
 .ds-label { margin: 46px 0 12px; color: #e9e6df60; }
 .ds-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
@@ -30,12 +30,50 @@
 .ds-main .wd-mail { font-size: 40px; }
 .ds-main .wd-kicker, .ds-main .wd-open { font-size: 12px; }
 
+/* On the screen the copy rises without the blur: blurring big type inside
+   a 3D-transformed layer costs the GPU a stall on every change. */
+@keyframes ds-rise { from { opacity: 0; transform: translateY(14px); } }
+.ds-main .wd-copy:not([data-leave]) > * { animation-name: ds-rise; }
+
+/* The marker beside the nav glides to the current place. */
+.ds-bar { position: absolute; left: 0; top: 0; width: 2px; height: 18px; background: var(--wd-accent); opacity: 0;
+  transition: transform .55s var(--wd-ease), opacity .3s; }
+
+/* The panel itself. A faint pixel grid that only shows from the room (it
+   would fight the text up close), and the glass: a soft sheen that slides
+   with the viewing angle and is gone head-on. Both are set per frame. */
+.ds-grid, .ds-glare { position: absolute; inset: 0; pointer-events: none; }
+.ds-grid {
+  opacity: calc(var(--grid, 0) * .5);
+  background:
+    repeating-linear-gradient(0deg, #0000 0 2px, #00000059 2px 3px),
+    repeating-linear-gradient(90deg, #ff00000d 0 1px, #00ff000d 1px 2px, #0000ff0d 2px 3px);
+}
+.ds-glare {
+  opacity: var(--glare, 0); mix-blend-mode: screen;
+  background:
+    linear-gradient(105deg, #0000 calc(var(--glare-x, 50%) - 30%), #ffffff14 var(--glare-x, 50%), #0000 calc(var(--glare-x, 50%) + 22%)),
+    radial-gradient(90% 70% at 20% 0%, #c8d4ff0f, #0000 70%);
+}
+
 /* The live miniature, right of the project's copy. */
 .ds-mini { align-self: center; width: 470px; height: 352px; transition: opacity .8s var(--wd-ease) .2s; }
 .ds-mini[data-off] { opacity: 0; transition: opacity .16s; }
+/* …and only once the camera is at rest: its first paint is heavy, and a
+   still camera hides that. Removed from rendering while away. */
+.ds-screen:not([data-still]) .ds-mini { opacity: 0; transition: opacity .16s; }
+.ds-mini[data-off] .wd-mini { content-visibility: hidden; }
 .ds-mini .wd-mini { width: 470px; height: 352px; }
 .ds-mini .mo-k6-stage { font-size: 9px; }
+/* Never a white flash: the stage is dark before its first layer paints. */
+.ds-mini .wd-mini { background: #0b0c0e; border-radius: 10px; }
 
 @media (prefers-reduced-motion: reduce) {
   .ds-screen, .ds-screen * { transition: none !important; animation: none !important; }
 }
+
+/* Sound toggle, bottom left, quiet until hovered. */
+.ds-sound { position: absolute; z-index: 6; left: 1.75rem; bottom: 1.4rem; padding: .4rem .8rem; border-radius: 999px; border: 1px solid #e9e6df24;
+  background: #0008; color: #e9e6df80; cursor: pointer; animation: wd-in .8s var(--wd-ease) both; transition: border-color .2s, color .2s; }
+.ds-sound:hover, .ds-sound[aria-pressed="true"] { color: #e9e6dfd0; border-color: #e9e6df50; }
+@media (max-width: 760px) { .ds-sound { left: 1.1rem; bottom: 1rem; } }

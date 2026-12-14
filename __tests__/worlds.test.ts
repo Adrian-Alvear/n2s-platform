@@ -57,3 +57,27 @@ describe("World camera clock", () => {
     expect(still.p).toBe(5);
   });
 });
+
+describe("Night Studio Desk intro", () => {
+  it("keeps the room dark, then the lamp, then the screen", async () => {
+    const { lampOn, screenOn, LAMP_AT, SCREEN_AT } = await import("../app/motion/worlds/desk/place");
+    expect(lampOn(0)).toBe(0);
+    expect(lampOn(LAMP_AT - 0.01)).toBe(0);
+    expect(lampOn(1)).toBe(1);
+    expect(screenOn(SCREEN_AT)).toBe(0);
+    expect(screenOn(1)).toBe(1);
+    expect(LAMP_AT).toBeLessThan(SCREEN_AT);
+  });
+  it("can run a longer intro without changing the default", async () => {
+    const { makeRig, startIntro, stepRig, INTRO_S } = await import("../app/motion/worlds/_kit/rig");
+    const short = makeRig(false);
+    const long = makeRig(false, 7);
+    expect(short.introS).toBe(INTRO_S);
+    startIntro(short, 0);
+    startIntro(long, 0);
+    stepRig(short, 3600);
+    stepRig(long, 3600);
+    expect(short.intro).toBe(1);
+    expect(long.intro).toBeCloseTo(3.6 / 7);
+  });
+});
