@@ -14,6 +14,7 @@ import type { WorldStop } from "../stops";
 export type SceneProps = { stops: WorldStop[]; projects: Project[]; email: string; start: number; onExit: (i: number) => void };
 
 const Gallery = dynamic(() => import("../gallery/scene"), { ssr: false });
+const Glass = dynamic(() => import("../glass/scene"), { ssr: false });
 
 let webgl: boolean | null = null;
 function hasWebGL() {
@@ -40,7 +41,7 @@ function stopInView(stops: WorldStop[]) {
   return best;
 }
 
-export function PremiumShell({ demo: _demo, stops, projects, email, label }: { demo: "gallery" | "glass"; stops: WorldStop[]; projects: Project[]; email: string; label: string }) {
+export function PremiumShell({ demo, stops, projects, email, label }: { demo: "gallery" | "glass"; stops: WorldStop[]; projects: Project[]; email: string; label: string }) {
   const gl = useSyncExternalStore(noop, hasWebGL, () => null);
   const [open, setOpen] = useState(true);
   const [start, setStart] = useState(0);
@@ -65,7 +66,7 @@ export function PremiumShell({ demo: _demo, stops, projects, email, label }: { d
   );
 
   if (!gl) return null;
-  const Scene = Gallery;
+  const Scene = demo === "gallery" ? Gallery : Glass;
   return open ? (
     <Scene stops={stops} projects={projects} email={email} start={start} onExit={onExit} />
   ) : (

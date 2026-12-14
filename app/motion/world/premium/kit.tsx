@@ -510,7 +510,8 @@ export function CameraRail({ poses, from, maxSpeed, fov = 42 }: { poses: Pose[];
     }
     const d = Math.min(dt, 1 / 20);
     if (!R.intro) stepRail(d, maxSpeed);
-    rail.at(R.p, tmp.pos, tmp.look);
+    const aspect = state.size.width / Math.max(1, state.size.height);
+    rail.at(R.p, tmp.pos, tmp.look, THREE.MathUtils.clamp((1.1 - aspect) / 0.5, 0, 1));
     if (R.intro && R.ready) {
       const k = easeInOut(seg(R.introT, 0, INTRO.cam));
       tmp.pos.lerpVectors(from.pos, tmp.pos, k);

@@ -98,18 +98,28 @@ export function nudge(stops: number) {
   }, 160);
 }
 
-export type Pose = { pos: THREE.Vector3; look: THREE.Vector3 };
+/** `focus`: what the stop is about. Landscape frames it off-centre (room for the label); portrait centres it and steps back. */
+export type Pose = { pos: THREE.Vector3; look: THREE.Vector3; focus?: THREE.Vector3 };
 
 /** Curves through the stop poses; read them at progress p. */
 export function makeRail(poses: Pose[]) {
   const pos = new THREE.CatmullRomCurve3(poses.map((p) => p.pos), false, "centripetal", 0.5);
   const look = new THREE.CatmullRomCurve3(poses.map((p) => p.look), false, "centripetal", 0.5);
+  const focus = new THREE.CatmullRomCurve3(poses.map((p) => p.focus ?? p.look), false, "centripetal", 0.5);
   const n = poses.length;
+  const f = new THREE.Vector3();
   return {
-    at(p: number, outPos: THREE.Vector3, outLook: THREE.Vector3) {
+    /** `portrait` (0..1): how far to re-frame for a tall screen. */
+    at(p: number, outPos: THREE.Vector3, outLook: THREE.Vector3, portrait = 0) {
       const t = n <= 1 ? 0 : THREE.MathUtils.clamp(p / (n - 1), 0, 1);
       pos.getPoint(t, outPos);
       look.getPoint(t, outLook);
+      if (portrait > 0) {
+        focus.getPoint(t, f);
+        outLook.lerp(f, portrait);
+        // Step back along the line to the focus so the subject fits a narrow frame.
+        outPos.sub(f).multiplyScalar(1 + 0.45 * portrait).add(f);
+      }
     },
   };
 }

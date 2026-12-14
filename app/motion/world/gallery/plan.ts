@@ -36,15 +36,15 @@ export function galleryPlan(stops: WorldStop[]) {
   const poses: Pose[] = [];
   let b = 0;
   for (const s of stops) {
-    if (s.place === "intro") poses.push({ pos: new THREE.Vector3(0, 1.75, 9), look: new THREE.Vector3(0, 2.3, -24) });
-    else if (s.place === "work") poses.push({ pos: new THREE.Vector3(0, 1.62, 1.2), look: new THREE.Vector3(-0.3, 1.45, -12) });
+    if (s.place === "intro") poses.push({ pos: new THREE.Vector3(0, 1.75, 9), look: new THREE.Vector3(0, 2.3, -24), focus: new THREE.Vector3(0, 1.9, 1) });
+    else if (s.place === "work") poses.push({ pos: new THREE.Vector3(0, 1.62, 1.2), look: new THREE.Vector3(-0.3, 1.45, -12), focus: new THREE.Vector3(-0.6, 1.4, -6) });
     else if (s.place === "project") {
       const k = bays[b++];
       const right = new THREE.Vector3(Math.cos(k.rot), 0, -Math.sin(k.rot));
-      const pos = k.screen.clone().addScaledVector(k.normal, 4.3).addScaledVector(right, -0.55).setY(1.78);
+      const pos = k.screen.clone().addScaledVector(k.normal, 5).addScaledVector(right, -0.35).setY(1.72);
       // Look a little left of the screen so it sits right of centre, clear of the label.
-      const look = k.screen.clone().addScaledVector(right, -0.95).setY(SCREEN_Y - 0.28);
-      poses.push({ pos, look });
+      const look = k.screen.clone().addScaledVector(right, -1.15).setY(SCREEN_Y - 0.3);
+      poses.push({ pos, look, focus: k.screen.clone().setY(SCREEN_Y - 0.25) });
     } else if (s.place === "about") poses.push({ pos: new THREE.Vector3(0.4, 1.6, aboutZ + 6.6), look: new THREE.Vector3(-0.6, 1.25, aboutZ - 1) });
     else poses.push({ pos: new THREE.Vector3(0, 1.7, endZ + 8.2), look: new THREE.Vector3(-0.5, 1.75, endZ) });
   }
