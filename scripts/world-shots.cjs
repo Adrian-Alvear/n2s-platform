@@ -1,7 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- a plain Node (CommonJS) script, run outside the app */
 /*
  * Screenshots of a World demo (/motion/worlds/<demo>) into shots/worlds/<demo>/:
- * three intro frames, three projects, about and contact, and a phone frame.
+ * three intro frames, three projects, about and contact, a phone frame, and
+ * (where the demo has one) the view stepped back to the room.
  *
  * Usage: node scripts/world-shots.cjs <demo> [base-url]
  * Needs playwright-core and a Chromium (PLAYWRIGHT_CORE can point at one).
@@ -54,6 +55,12 @@ async function go(page, n) {
       await go(page, n);
       await wait(Number(process.env.SETTLE || 5000));
       await page.screenshot({ path: path.join(OUT, `${name}.png`) });
+    }
+    // Demos with a room (the Desk): step back from the screen.
+    if (await page.$(".wd-room")) {
+      await page.click(".wd-room");
+      await wait(4000);
+      await page.screenshot({ path: path.join(OUT, "room.png") });
     }
     await ctx.close();
   }

@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ComponentType, useCallback, useEffect, useState } from "react";
 import { detectTier, reducedMotion, type Tier } from "./quality";
-import { INTRO_S, makeRig, type Rig, setPointer, setTarget, skipIntro, startIntro } from "./rig";
+import { INTRO_S, makeRig, type Rig, setOut, setPointer, setTarget, skipIntro, startIntro } from "./rig";
 import { pad, PROJECT_COUNT, type Stop, STOPS } from "./stops";
 import "./worlds.css";
 
 export type SceneTier = Exclude<Tier, "poster">;
-export type SceneProps = { rig: Rig; tier: SceneTier; index: number; onReady: () => void };
+export type SceneProps = { rig: Rig; tier: SceneTier; index: number; onReady: () => void; go: (i: number) => void };
 
 /**
  * The frame every World demo shares: a fixed full-screen layer over the lab
@@ -18,17 +18,25 @@ export type SceneProps = { rig: Rig; tier: SceneTier; index: number; onReady: ()
  * PageUp/Down, space, swipe or the buttons move one stop per gesture; Esc
  * leaves for the index. Panels enter slowly once the camera is under way and
  * leave fast. Grain and vignette are CSS, so every tier gets them for free.
+ *
+ * `room` (the Desk): the camera can pull back from the screen to the room.
+ * Esc or scrolling back from the first stop pulls back; any move goes in
+ * again; Esc in the room leaves. `panel`: "overlay" puts the copy over the
+ * scene, "phone" only on the low tier (the scene shows it otherwise), and
+ * the copy is always in the DOM for screen readers.
  */
 export function WorldShell({
   name,
   Scene,
   panel = "overlay",
   accent,
+  room = false,
 }: {
   name: string;
   Scene: ComponentType<SceneProps>;
-  panel?: "overlay" | "none";
+  panel?: "overlay" | "phone";
   accent: string;
+  room?: boolean;
 }) {
   const [tier, setTier] = useState<Tier | null>(null);
   const [rig] = useState<Rig>(() => makeRig(typeof window !== "undefined" && reducedMotion()));
@@ -36,7 +44,15 @@ export function WorldShell({
   const [ready, setReady] = useState(false);
   const [introDone, setIntroDone] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [outside, setOutside] = useState(false);
   const router = useRouter();
+  const pull = useCallback(
+    (out: 0 | 1) => {
+      setOut(rig, out);
+      setOutside(out === 1);
+    },
+    [rig],
+  );
 
   useEffect(() => {
     // Deferred a task so detection does not run during hydration.
@@ -77,9 +93,10 @@ export function WorldShell({
       skipIntro(r);
       setIntroDone(true);
     }
+    if (room && r.out) pull(0);
     setTarget(r, next);
     setIndex(next);
-  }, [rig]);
+  }, [rig, room, pull]);
 
   // Input: one stop per gesture.
   useEffect(() => {
@@ -87,7 +104,13 @@ export function WorldShell({
     let acc = 0;
     let last = 0;
     let lockUntil = 0;
-    const step = (d: number) => go(rig.index + d);
+    const step = (d: number) => {
+      if (room && rig.intro >= 1) {
+        if (rig.out) return pull(0);
+        if (rig.index === 0 && d < 0) return pull(1);
+      }
+      go(rig.index + d);
+    };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const now = performance.now();
@@ -110,7 +133,10 @@ export function WorldShell({
       else if (["ArrowUp", "ArrowLeft", "PageUp"].includes(e.key)) step(-1);
       else if (e.key === "Home") go(0);
       else if (e.key === "End") go(STOPS.length - 1);
-      else if (e.key === "Escape") router.push("/motion/worlds");
+      else if (e.key === "Escape") {
+        if (room && !rig.out && rig.intro >= 1) pull(1);
+        else router.push("/motion/worlds");
+      }
       else return;
       e.preventDefault();
     };
@@ -144,14 +170,14 @@ export function WorldShell({
       removeEventListener("touchend", onEnd);
       removeEventListener("pointermove", onMove);
     };
-  }, [tier, go, rig, router]);
+  }, [tier, go, rig, router, room, pull]);
 
   const stop = STOPS[index]!;
   return (
     <div className="wd-shell" style={{ "--wd-accent": accent } as React.CSSProperties} data-ready={ready ? "" : undefined}>
       {tier && tier !== "poster" && (
         <div className="wd-canvas" aria-hidden="true">
-          <Scene rig={rig} tier={tier} index={index} onReady={onReady} />
+          <Scene rig={rig} tier={tier} index={index} onReady={onReady} go={go} />
         </div>
       )}
       {tier === "poster" && <Poster name={name} />}
@@ -169,7 +195,12 @@ export function WorldShell({
         </Link>
       </header>
 
-      {tier !== "poster" && panel === "overlay" && introDone && <Panel stop={stop} />}
+      {tier !== "poster" && introDone && (panel === "overlay" || tier === "low" ? <Panel stop={stop} /> : <Panel stop={stop} hidden />)}
+      {room && introDone && tier !== "poster" && (
+        <button type="button" className="wd-mono wd-room" onClick={() => pull(outside ? 0 : 1)}>
+          {outside ? "Back to the screen" : "Step back"}
+        </button>
+      )}
       {tier !== "poster" && (
         <nav className="wd-rail" aria-label="Places">
           <span className="wd-mono wd-count" aria-hidden="true">
@@ -200,7 +231,7 @@ export function WorldShell({
 }
 
 /** The copy of one stop. Leaves in 180 ms, then the next one rises in. */
-function Panel({ stop }: { stop: Stop }) {
+function Panel({ stop, hidden = false }: { stop: Stop; hidden?: boolean }) {
   const [shown, setShown] = useState(stop);
   const leaving = stop.key !== shown.key;
   useEffect(() => {
@@ -209,7 +240,7 @@ function Panel({ stop }: { stop: Stop }) {
     return () => clearTimeout(t);
   }, [stop, leaving]);
   return (
-    <section className="wd-panel" aria-live="polite" data-kind={shown.kind}>
+    <section className={hidden ? "wd-sr" : "wd-panel"} aria-live="polite" data-kind={shown.kind}>
       <StopCopy key={shown.key} stop={shown} leaving={leaving} />
     </section>
   );

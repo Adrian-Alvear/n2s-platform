@@ -1,0 +1,41 @@
+/* D — the site on the desk monitor: a 1280×720 px page, shown through the
+   screen in 3D. Same typeface and accent as every World demo. */
+.ds-screen {
+  position: relative; width: 1280px; height: 720px; overflow: hidden; display: grid; grid-template-columns: 280px 1fr;
+  background: radial-gradient(120% 90% at 70% 0%, #15161a, #0b0c0e 70%); color: #e9e6df;
+  font-family: var(--mo-grotesk), system-ui, sans-serif;
+  opacity: 0; filter: brightness(1.5) blur(3px); transition: opacity .7s ease, filter 1.1s var(--wd-ease);
+}
+.ds-screen[data-on] { opacity: 1; filter: none; }
+.ds-screen button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+
+.ds-nav { display: flex; flex-direction: column; padding: 44px 34px; border-right: 1px solid #ffffff12; }
+.ds-brand { font-size: 30px; font-weight: 500; letter-spacing: -.03em; }
+.ds-label { margin: 46px 0 12px; color: #e9e6df60; }
+.ds-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.ds-nav ol button { display: block; width: 100%; padding: 7px 0; font-size: 17px; color: #e9e6df90; transition: color .2s; }
+.ds-nav ol button .wd-mono { margin-right: 10px; color: #e9e6df50; }
+.ds-nav ol button:hover, .ds-nav ol button[aria-current] { color: #e9e6df; }
+.ds-nav ol button[aria-current] .wd-mono { color: var(--wd-accent); }
+.ds-nav-end { margin-top: auto !important; padding-top: 20px !important; border-top: 1px solid #ffffff12 !important; }
+
+.ds-main { position: relative; padding: 64px 60px 56px; display: grid; grid-template-columns: 1fr 470px; gap: 44px; align-items: end; }
+.ds-main:not([data-kind="project"]) { grid-template-columns: 1fr 0; }
+.ds-copy { align-self: end; min-width: 0; }
+.ds-main .wd-h { font-size: 64px; }
+.ds-main .wd-h-xl { font-size: 150px; }
+.ds-main .wd-lead { font-size: 19px; max-width: 520px; }
+.ds-main[data-kind="intro"] .wd-lead { font-size: 26px; max-width: 760px; }
+.ds-main .wd-services { font-size: 16px; max-width: 720px; }
+.ds-main .wd-mail { font-size: 40px; }
+.ds-main .wd-kicker, .ds-main .wd-open { font-size: 12px; }
+
+/* The live miniature, right of the project's copy. */
+.ds-mini { align-self: center; width: 470px; height: 352px; transition: opacity .8s var(--wd-ease) .2s; }
+.ds-mini[data-off] { opacity: 0; transition: opacity .16s; }
+.ds-mini .wd-mini { width: 470px; height: 352px; }
+.ds-mini .mo-k6-stage { font-size: 9px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-screen, .ds-screen * { transition: none !important; animation: none !important; }
+}

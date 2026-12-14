@@ -19,12 +19,18 @@ export type Rig = {
   /** Pointer, -1…1, for a slight parallax (never on reduced motion). */
   px: number;
   py: number;
+  /** Pulled back to the room (Desk): target 0/1, `o` eased toward it. */
+  out: 0 | 1;
+  o: number;
+  oFrom: number;
+  oT0: number;
+  oDur: number;
 };
 
 export const INTRO_S = 3.6;
 
 export function makeRig(reduced: boolean): Rig {
-  return { index: 0, p: 0, from: 0, t0: 0, dur: 0, intro: reduced ? 1 : 0, introT0: -1, reduced, px: 0, py: 0 };
+  return { index: 0, p: 0, from: 0, t0: 0, dur: 0, intro: reduced ? 1 : 0, introT0: -1, reduced, px: 0, py: 0, out: 0, o: 0, oFrom: 0, oT0: 0, oDur: 0 };
 }
 
 /** Soft in, long soft out: a quintic-ish blend that never snaps. */
@@ -53,11 +59,27 @@ export function stepRig(rig: Rig, now = performance.now()) {
     rig.p = rig.from + (rig.index - rig.from) * ease(t);
     if (t >= 1) rig.p = rig.index;
   }
-  return rig.intro < 1 || rig.p !== rig.index;
+  if (rig.o !== rig.out) {
+    const t = rig.oDur <= 0 ? 1 : clamp01((now - rig.oT0) / rig.oDur);
+    rig.o = rig.oFrom + (rig.out - rig.oFrom) * ease(t);
+    if (t >= 1) rig.o = rig.out;
+  }
+  return rig.intro < 1 || rig.p !== rig.index || rig.o !== rig.out;
+}
+
+/** Pull back to the room (1) or push into the screen (0). Leaving is the
+ *  exit, so it is quicker than going in. */
+export function setOut(rig: Rig, out: 0 | 1, now = performance.now()) {
+  if (rig.out === out) return;
+  rig.oFrom = rig.o;
+  rig.out = out;
+  rig.oT0 = now;
+  rig.oDur = rig.reduced ? 0 : out ? 1300 : 2000;
+  if (rig.reduced) rig.o = out;
 }
 
 /** Is the camera at rest on a stop (for screens that switch on)? */
-export const atRest = (rig: Rig) => rig.p === rig.index && rig.intro >= 1;
+export const atRest = (rig: Rig) => rig.p === rig.index && rig.intro >= 1 && rig.o === rig.out;
 
 /** Small mutators, so components never assign into the rig themselves. */
 export function startIntro(rig: Rig, now = performance.now()) {
