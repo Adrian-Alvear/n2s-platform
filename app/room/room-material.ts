@@ -182,6 +182,12 @@ export function roomMaterial() {
       uPlaster: { value: detailTexture() },
       uWoodMean: { value: 0.5 },
       uPlasterMean: { value: 0.5 },
+      /** v4: the night table's picture light, the room light (the switch)
+       *  and the blind (0 up, 1 down: it shades the window light). */
+      uSide: { value: new THREE.Color("#ffc98a").multiplyScalar(2.6) },
+      uSideOn: { value: 1 },
+      uRoomL: { value: 0 },
+      uBlind: { value: 0 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 albedo;
@@ -189,6 +195,8 @@ export function roomMaterial() {
       attribute vec3 aL2;
       attribute float aId;
       attribute float aTex;
+      attribute float aSide;
+      varying float vSide;
       varying vec3 vAlb;
       varying vec3 vL1;
       varying vec3 vL2;
@@ -196,15 +204,16 @@ export function roomMaterial() {
       varying float vTex;
       varying vec3 vPos;
       void main() {
-        vAlb = albedo; vL1 = aL1; vL2 = aL2; vId = aId; vTex = aTex;
+        vAlb = albedo; vL1 = aL1; vL2 = aL2; vId = aId; vTex = aTex; vSide = aSide;
         vec4 w = modelMatrix * vec4(position, 1.0);
         vPos = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uSky, uGround, uWin, uLamp, uGlow, uPane;
-      uniform float uLampOn, uHover, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean;
+      uniform vec3 uSky, uGround, uWin, uLamp, uGlow, uPane, uSide;
+      uniform float uLampOn, uHover, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean, uSideOn, uRoomL, uBlind;
+      varying float vSide;
       uniform sampler2D uWood, uPlaster;
       varying vec3 vAlb;
       varying vec3 vL1;
@@ -236,7 +245,10 @@ export function roomMaterial() {
           float k = mat < 1.5 ? 0.55 : mat < 2.5 ? 0.35 : 0.4;
           alb *= mix(1.0, clamp(d, 0.4, 1.6), k * uDetail);
         }
-        vec3 L = (mix(uGround, uSky, vL1.x) + uWin * vL2.x + uGlow * vL2.y) * uFade + uLamp * (uLampOn * uLampK * vL1.z);
+        vec3 L = (mix(uGround, uSky, vL1.x) + uWin * vL2.x * (1.0 - 0.85 * uBlind) + uGlow * vL2.y) * uFade
+          + uLamp * (uLampOn * uLampK * vL1.z)
+          + uSide * (uSideOn * uLampK * vSide)
+          + vec3(1.0, 0.93, 0.84) * (uRoomL * uFade * (0.42 + 0.38 * vL1.x));
         vec3 c = alb * L * vL1.y;
         float e = vL2.z;
         if (e > 0.0) c = mix(c, alb, e * mix(0.35, 1.0, uFade));

@@ -7,6 +7,8 @@ import { phaseName } from "./day-phase";
 import type { Board } from "./room-canvas";
 import type { View } from "./room-scene";
 import { pageOrder, type ScreenPage } from "./screen-site";
+import { available, DISCOVER, FOUND_STORE, readFound, type Act } from "./discover";
+import { ScreenBrowser } from "./screen-browser";
 import { loadStudioStatus, type StudioStatus } from "./studio-status";
 import { unlockMatcher } from "./unlock";
 
@@ -25,7 +27,10 @@ import { unlockMatcher } from "./unlock";
 const RoomScene = dynamic(() => import("./room-scene"), { ssr: false });
 
 export type RoomProject = Project;
-export type Panel = "about" | "contact" | null;
+export type Panel = "about" | "contact" | "note" | null;
+export type { Act } from "./discover";
+/** v4: the room's movable things. `spin` counts the chair's turns. */
+export type RoomState = { blind: boolean; light: boolean; drawer: boolean; playing: boolean; spin: number };
 export type Tier = "low" | "high";
 export type Features = {
   objects: boolean;
@@ -42,6 +47,15 @@ export type Features = {
   entrance: boolean;
   calm: boolean;
   city: boolean;
+  books: boolean;
+  browser: boolean;
+  blind: boolean;
+  roomlight: boolean;
+  chair: boolean;
+  music: boolean;
+  drawer: boolean;
+  draw: boolean;
+  hints: boolean;
 };
 export type AboutInfo = {
   name: string;
@@ -55,8 +69,17 @@ export type AboutInfo = {
 
 const FEATURES: [keyof Features, string][] = [
   ["objects", "Clickable objects"],
-  ["things", "Project objects (off: books)"],
-  ["site", "Browsable monitor"],
+  ["books", "Project books"],
+  ["things", "Night table display"],
+  ["browser", "Real site on the screen"],
+  ["site", "Mini site (if no real site)"],
+  ["blind", "Window blind"],
+  ["roomlight", "Light switch"],
+  ["chair", "Spinning chair"],
+  ["music", "Record player"],
+  ["drawer", "Drawer note"],
+  ["draw", "Draw on the board"],
+  ["hints", "Hints + found counter"],
   ["board", "Whiteboard"],
   ["egg", "Hidden unlock"],
   ["premium", "Premium look"],
@@ -84,6 +107,15 @@ const ALL_ON: Features = {
   entrance: true,
   calm: true,
   city: true,
+  books: true,
+  browser: true,
+  blind: true,
+  roomlight: true,
+  chair: true,
+  music: true,
+  drawer: true,
+  draw: true,
+  hints: true,
 };
 const STORE = "room-v2-features";
 const TIER_STORE = "room-v3-tier";
@@ -136,10 +168,70 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   const [tourEnd, setTourEnd] = useState(false);
   const [info, setInfo] = useState(false);
   const [studio, setStudio] = useState<StudioStatus | null>(null);
+  // v4: the browser's path, the room's movable things, what has been found.
+  const [path, setPath] = useState("/");
+  const [screenSeen, setScreenSeen] = useState(false);
+  const [room, setRoom] = useState<RoomState>({ blind: false, light: false, drawer: false, playing: false, spin: 0 });
+  const [found, setFound] = useState<Set<Act>>(() => new Set());
+  const [boardClear, setBoardClear] = useState(0);
+  const audio = useRef<HTMLAudioElement | null>(null);
   const back = useRef<HTMLButtonElement>(null);
   const look = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const screenPx = screenWidth(opts.w, opts.h, features.site);
+  const screenPx = screenWidth(opts.w, opts.h, features.site || features.browser);
+  /** Phones: zoom in, then the real page full screen (a frame in 3D is
+   *  too small to read there). */
+  const phone = opts.w < 700;
+
+  const find = useCallback((a: Act) => {
+    setFound((old) => {
+      if (old.has(a)) return old;
+      const next = new Set(old).add(a);
+      try {
+        localStorage.setItem(FOUND_STORE, JSON.stringify([...next]));
+      } catch {
+        /* private mode */
+      }
+      return next;
+    });
+  }, []);
+  /** To the monitor, showing this path. */
+  const toScreen = (p?: string) => {
+    if (p) setPath(p);
+    setScreenSeen(true);
+    setView("screen");
+  };
+  const music = (on: boolean) => {
+    if (on) {
+      if (!audio.current) {
+        audio.current = new Audio("/room/night-piano.mp3");
+        audio.current.loop = true;
+        audio.current.volume = 0.45;
+      }
+      audio.current.play().catch(() => setRoom((r) => ({ ...r, playing: false })));
+    } else audio.current?.pause();
+  };
+  useEffect(() => () => audio.current?.pause(), []);
+  // The room's own things: each use is also a find.
+  const act = (a: Act) => {
+    find(a);
+    if (a === "lamp") setLampOn((v) => !v);
+    else if (a === "blind") setRoom((r) => ({ ...r, blind: !r.blind }));
+    else if (a === "switch") setRoom((r) => ({ ...r, light: !r.light }));
+    else if (a === "chair") setRoom((r) => ({ ...r, spin: r.spin + 1 }));
+    else if (a === "record") {
+      music(!room.playing);
+      setRoom((r) => ({ ...r, playing: !r.playing }));
+    } else if (a === "drawer") {
+      const open = !room.drawer;
+      setRoom((r) => ({ ...r, drawer: open }));
+      setPanel(open ? "note" : null);
+    } else if (a === "board") setView("board");
+  };
+  const closePanel = () => {
+    if (panel === "note") setRoom((r) => ({ ...r, drawer: false }));
+    setPanel(null);
+  };
 
   const enter = () => {
     const probe = document.createElement("canvas");
@@ -160,6 +252,12 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     setOpts({ reduced: reducedMotion(), w: innerWidth, h: innerHeight });
     setHour(localHour());
     setPage("home");
+    setPath("/");
+    try {
+      setFound(readFound(localStorage.getItem(FOUND_STORE)));
+    } catch {
+      /* private mode */
+    }
     setStage("loading");
     loadStudioStatus().then(setStudio, () => setStudio(null));
   };
@@ -172,6 +270,11 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     if (!next.tour && view === "tour") setView("wide");
     if (!next.objects) setPanel(null);
     if (!next.egg) setEmber(false);
+    if (!next.music && room.playing) {
+      music(false);
+      setRoom((r) => ({ ...r, playing: false }));
+    }
+    if (!next.drawer && panel === "note") closePanel();
   };
   const pickTier = (t: TierPick) => {
     localStorage.setItem(TIER_STORE, t);
@@ -204,8 +307,10 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   // Esc: a panel or the info closes first; then the screen or the tour back
   // to the wide view; from the wide view, out of the room.
   const leave = useCallback(() => {
-    if (panel) setPanel(null);
-    else if (info) setInfo(false);
+    if (panel) {
+      if (panel === "note") setRoom((r) => ({ ...r, drawer: false }));
+      setPanel(null);
+    } else if (info) setInfo(false);
     else if (view !== "wide") setView("wide");
     else setStage("idle");
   }, [panel, info, view]);
@@ -221,9 +326,13 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
       }
       const el = e.target as HTMLElement | null;
       if (el?.closest("input, textarea, select")) return;
-      if (features.egg && stage === "ready" && unlock(e.key)) setEmber((v) => !v);
-      // On the monitor: arrows walk the site's pages, Enter opens.
-      if (view === "screen" && features.site && !panel) {
+      if (features.egg && stage === "ready" && unlock(e.key)) {
+        setEmber((v) => !v);
+        find("egg");
+      }
+      // On the monitor (mini site): arrows walk the site's pages, Enter opens.
+      // The real site handles its own keys inside the frame.
+      if (view === "screen" && features.site && !features.browser && !panel) {
         const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
         if (step) {
           e.preventDefault();
@@ -241,15 +350,20 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
       removeEventListener("keydown", onKey);
       document.documentElement.style.overflow = "";
     };
-  }, [stage, leave, features.egg, features.site, unlock, view, panel, order, page, projects]);
+  }, [stage, leave, features.egg, features.site, features.browser, unlock, view, panel, order, page, projects, find]);
 
   // Focus follows the view.
   useEffect(() => {
     if (stage !== "ready" || panel) return;
+    if (arrived === "screen" && features.browser) {
+      // Into the page, so the keyboard scrolls it at once.
+      document.querySelector<HTMLIFrameElement>(".room-browser-full .rb-frame, .room-screen .rb-frame")?.focus({ preventScroll: true });
+      return;
+    }
     if (arrived === "screen" && features.site) return; // the site focuses its own page (onArrive)
-    if (arrived === "screen" || arrived === "tour") back.current?.focus({ preventScroll: true });
+    if (arrived === "screen" || arrived === "tour" || arrived === "board") back.current?.focus({ preventScroll: true });
     else look.current?.focus({ preventScroll: true });
-  }, [arrived, stage, panel, features.site]);
+  }, [arrived, stage, panel, features.site, features.browser]);
   useEffect(() => {
     if (panel) panelRef.current?.focus();
   }, [panel]);
@@ -267,6 +381,9 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   }, [stage]);
 
   const open = stage === "loading" || stage === "ready";
+  const avail = DISCOVER.filter((a) => available(a, features));
+  const total = avail.length;
+  const foundCount = avail.filter((a) => found.has(a)).length;
   const phase = features.daynight ? phaseName(hour) : "fixed";
   const disclosure = (
     <>
@@ -339,18 +456,28 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             studio={studio}
             about={about}
             board={board}
+            room={room}
+            path={path}
+            phone={phone}
+            found={found}
+            screenSeen={screenSeen}
+            boardClear={boardClear}
+            onAct={act}
+            onPath={setPath}
+            onEscape={leave}
+            onStandUp={() => setView("wide")}
             onReady={() => setStage("ready")}
             onArrive={(v) => {
               setArrived(v);
               if (v === "screen") setFocusKey((k) => k + 1);
             }}
-            onPickScreen={() => setView("screen")}
+            onPickScreen={() => toScreen()}
             onPickProject={(slug) => {
               setPage(slug);
-              setView("screen");
+              toScreen(`/work/${slug}`);
             }}
             onGo={setPage}
-            onToggleLamp={() => setLampOn((v) => !v)}
+            onToggleLamp={() => act("lamp")}
             onPanel={setPanel}
             onHover={setLabel}
             onTourEnd={setTourEnd}
@@ -402,6 +529,11 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
                       i
                     </button>
                   )}
+                  {features.hints && total > 0 && (
+                    <p className="room-found" aria-live="polite" title="Things in the room you have found">
+                      Found {foundCount} / {total}
+                    </p>
+                  )}
                 </div>
                 <div className="room-hud-group">
                   {features.objects && (
@@ -420,18 +552,26 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
                     className="room-btn"
                     onClick={() => {
                       setPage("home");
-                      setView("screen");
+                      toScreen("/");
                     }}
                   >
                     Look at the screen
                   </button>
                 </div>
               </>
-            ) : (
+            ) : view === "screen" && features.browser ? null : (
               <>
                 <button ref={back} type="button" className="room-btn" onClick={() => setView("wide")}>
                   {view === "tour" ? "← Exit tour" : "← Room"} <kbd>Esc</kbd>
                 </button>
+                {view === "board" && (
+                  <>
+                    <p className="room-tour-hint">Draw with the pointer. It stays until you reload.</p>
+                    <button type="button" className="room-btn" onClick={() => setBoardClear((n) => n + 1)}>
+                      Clear the board
+                    </button>
+                  </>
+                )}
                 {view === "tour" && (
                   <p className="room-tour-hint" aria-live="polite">
                     {tourEnd ? "End of the tour: click the monitor." : "Scroll to move through the room."}
@@ -443,6 +583,17 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
               </>
             )}
           </div>
+
+          {features.hints && stage === "ready" && view === "wide" && foundCount === 0 && !panel && (
+            <p className="room-hint">The things in this room respond to a click.</p>
+          )}
+
+          {/* Phones: once the camera is at the screen, the page full screen. */}
+          {phone && features.browser && view === "screen" && arrived === "screen" && (
+            <div className="room-browser-full" role="dialog" aria-label="The N2S site">
+              <ScreenBrowser start={path} onPath={setPath} onEscape={leave} onStandUp={() => setView("wide")} />
+            </div>
+          )}
 
           {info && view === "wide" && (
             <div className="room-info" role="note">
@@ -461,12 +612,25 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
               ref={panelRef}
               tabIndex={-1}
               role="dialog"
-              aria-label={panel === "about" ? "About" : "Contact"}
+              aria-label={panel === "about" ? "About" : panel === "note" ? "A note in the drawer" : "Contact"}
+              data-note={panel === "note" ? "" : undefined}
             >
-              <button type="button" className="room-panel-close" onClick={() => setPanel(null)}>
+              <button type="button" className="room-panel-close" onClick={closePanel}>
                 Close <kbd>Esc</kbd>
               </button>
-              {panel === "about" ? (
+              {panel === "note" ? (
+                <>
+                  <p className="room-kicker">In the drawer</p>
+                  <h2 className="room-panel-title">{about.name}</h2>
+                  <p className="room-panel-role">{about.role}</p>
+                  {about.bio.length ? (
+                    about.bio.map((b, i) => <p key={i}>{b}</p>)
+                  ) : (
+                    <p className="room-placeholder">[placeholder] Bio: not written yet (lib/about.ts).</p>
+                  )}
+                  <p className="room-note-line">{board.line}</p>
+                </>
+              ) : panel === "about" ? (
                 <>
                   <p className="room-kicker">About</p>
                   <h2 className="room-panel-title">{about.name}</h2>
@@ -506,7 +670,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             </div>
           )}
 
-          <details className="room-dev">
+          <details className="room-dev" hidden={view === "screen" && features.browser}>
             <summary>Dev</summary>
             <fieldset>
               <legend className="sr-only">Features</legend>

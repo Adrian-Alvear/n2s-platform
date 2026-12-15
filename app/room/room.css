@@ -467,3 +467,112 @@
   .rs-fine, .rs-placeholder { font-size: 9px; }
   .rs-page p:not([class]) { font-size: 10.5px; }
 }
+
+/* ---------------------------------------------------------------------------
+   Room v4 */
+
+/* The real site on the monitor: a slim browser bar over a same-origin frame. */
+.room-screen[data-browser] { position: relative; padding: 0; background: #0e0e0c; }
+.room-screen-over { position: absolute; inset: 0; z-index: 2; box-sizing: border-box; padding: 28px 36px; background: #11110f; }
+.rb-poster { display: grid; place-content: center; gap: 0.5rem; text-align: center; font-size: 42px; font-weight: 600; letter-spacing: -0.03em; color: #e9e6df; }
+.rb-poster small { font-family: var(--font-numeric), ui-monospace, monospace; font-size: 13px; letter-spacing: 0.1em; color: #a39e93; font-weight: 400; }
+.rb { position: absolute; inset: 0; display: flex; flex-direction: column; background: #0e0e0c; }
+.rb-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 10px;
+  background: #1a1a18;
+  border-bottom: 1px solid #ffffff14;
+  font-family: var(--mo-grotesk), ui-sans-serif, system-ui, sans-serif;
+  color: #d8d3cb;
+}
+.rb-nav { display: flex; gap: 2px; }
+.rb-bar button { display: grid; place-items: center; height: 28px; min-width: 28px; padding: 0 6px; border-radius: 7px; color: #d8d3cbcc; cursor: pointer; }
+.rb-bar button:hover { background: #ffffff12; color: #fff; }
+.rb-bar button:focus-visible { outline: 2px solid #c9a46e; outline-offset: 1px; }
+.rb-bar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.rb-address {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: #0e0e0c;
+  border: 1px solid #ffffff12;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rb-lock { width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: #c9a46e; opacity: 0.8; }
+.rb-host { color: #e9e6df; }
+.rb-path { color: #a39e93; overflow: hidden; text-overflow: ellipsis; }
+.rb-loading { position: absolute; left: 0; bottom: 0; height: 2px; width: 40%; background: #c9a46e; }
+@media (prefers-reduced-motion: no-preference) {
+  .rb-loading { animation: rb-load 1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+}
+@keyframes rb-load { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.rb-bar .rb-stand { padding: 0 12px; font-family: var(--font-numeric), ui-monospace, monospace; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; border: 1px solid #ffffff1f; }
+.rb-stand kbd { margin-left: 8px; opacity: 0.55; font-family: inherit; }
+.rb-frame { flex: 1; width: 100%; border: 0; background: #0e0e0c; color-scheme: normal; }
+
+/* Phones: the page full screen, over the room. */
+.room-browser-full { position: absolute; inset: 0; z-index: 35; }
+.room-browser-full .rb-bar { height: 48px; gap: 6px; }
+.room-browser-full .rb-address { max-width: none; font-size: 12px; }
+
+/* First-visit hints: a soft dot on each touchable thing; a line; a counter. */
+.room-dot { pointer-events: none; display: block; width: 10px; height: 10px; border-radius: 50%; background: #f2cf96; box-shadow: 0 0 0 4px #f2cf9629, 0 0 14px #f2cf96aa; opacity: 0.85; }
+@media (prefers-reduced-motion: no-preference) {
+  .room-stage:not([data-reduced]) .room-dot { animation: room-dot 2.6s ease-in-out infinite; }
+}
+@keyframes room-dot { 50% { opacity: 0.35; transform: scale(0.8); } }
+.room-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 4.6rem;
+  z-index: 20;
+  transform: translateX(-50%);
+  font-family: var(--font-numeric), ui-monospace, monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--foreground) 62%, transparent);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.room-found {
+  align-self: center;
+  margin-left: 0.25rem;
+  font-family: var(--font-numeric), ui-monospace, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--foreground) 55%, transparent);
+}
+.room-stage:not([data-ready]) :is(.room-hint, .room-found) { visibility: hidden; }
+
+/* The drawer's note: About, on paper. */
+.room-panel[data-note] {
+  background: #e9e4d8;
+  color: #24221f;
+  border-color: #00000020;
+  transform: translate(-50%, -50%) rotate(-1.2deg);
+  box-shadow: 0 30px 60px -20px #000c;
+}
+.room-panel[data-note] :is(.room-kicker, .room-panel-close, .room-panel-role) { color: #6b665d; }
+.room-panel[data-note] .room-placeholder { color: #8a6a35; }
+.room-note-line { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed #24221f40; font-weight: 600; letter-spacing: -0.01em; }
+/* drei wraps each dot in its own divs: none of them may take a click. */
+.room-dot-wrap,
+.room-dot-wrap * { pointer-events: none !important; }
+@media (max-width: 699px) {
+  .room-hint { display: none; }
+}

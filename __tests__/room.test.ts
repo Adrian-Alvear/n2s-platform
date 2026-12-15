@@ -143,3 +143,51 @@ describe("/room v3", () => {
     expect(nightAt(19)).toBeGreaterThan(0);
   });
 });
+
+describe("/room v4", () => {
+  it("puts the night table's objects on its top, and books on the shelf", async () => {
+    const { NIGHT_TABLE } = await import("@/app/room/room-geometry");
+    const { PROJECTS } = await import("@/app/motion/projects");
+    const slugs = PROJECTS.map((p) => p.slug);
+    const g = buildRoom(slugs.length, { premium: true }, slugs);
+    expect(g.books).toHaveLength(slugs.length);
+    for (const t of g.things.filter((x) => x.slug !== "axa")) {
+      expect(Math.abs(t.spot.x - NIGHT_TABLE.x)).toBeLessThan(NIGHT_TABLE.w / 2);
+      expect(Math.abs(t.spot.z - NIGHT_TABLE.z)).toBeLessThan(NIGHT_TABLE.d / 2);
+      expect(t.spot.y).toBeGreaterThan(NIGHT_TABLE.top);
+    }
+    for (const geo of [g.chair, g.blind, g.drawer, g.lightSwitch, g.record, g.platter]) {
+      expect((geo.attributes.aSide!.array as Float32Array).every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it("lights the night table with its own light", () => {
+    const up = new THREE.Vector3(0, 1, 0);
+    const onTable = channels(new THREE.Vector3(1.25, 0.651, -1.66), up, { premium: true }).side;
+    const onDesk = channels(new THREE.Vector3(-0.4, 0.751, -1.6), up, { premium: true }).side;
+    expect(onTable).toBeGreaterThan(onDesk * 5);
+  });
+
+  it("never lets the screen's browser load /room or /hub", async () => {
+    const { safePath } = await import("@/app/room/screen-browser");
+    expect(safePath("/room")).toBe("/");
+    expect(safePath("/room/x")).toBe("/");
+    expect(safePath("/hub?x=1")).toBe("/");
+    expect(safePath("/work/still")).toBe("/work/still");
+    expect(safePath("/roomy")).toBe("/roomy");
+  });
+
+  it("counts finds only for things that are switched on", async () => {
+    const { available, DISCOVER, readFound } = await import("@/app/room/discover");
+    const all = { blind: true, roomlight: true, chair: true, music: true, drawer: true, draw: true, board: true, egg: true, objects: true };
+    expect(DISCOVER.filter((a) => available(a, all))).toHaveLength(8);
+    expect(DISCOVER.filter((a) => available(a, { ...all, music: false, board: false }))).toHaveLength(6);
+    expect([...readFound('["lamp","nope","egg"]')]).toEqual(["lamp", "egg"]);
+    expect(readFound("{bad").size).toBe(0);
+  });
+
+  it("credits every asset the room ships", () => {
+    const credits = readFileSync("public/room/CREDITS.md", "utf8");
+    for (const f of ["oak.webp", "plaster.webp", "night-piano.mp3"]) expect(credits).toContain(f);
+  });
+});

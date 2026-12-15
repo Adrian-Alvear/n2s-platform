@@ -49,8 +49,40 @@ export const WINDOW = { z: -1.0, y: 1.6, w: 0.95, h: 1.15 } as const;
 /** Sunlight through the window, travelling into the room. */
 const SUN_DIR = new THREE.Vector3(1, -1.1, -0.2).normalize();
 
-/** Object ids (aId). Books and project objects are BOOK + project index. */
-export const ID = { room: 0, monitor: 1, lamp: 2, poster: 3, notepad: 4, figure: 5, whiteboard: 6, pane: 9, book: 10 } as const;
+/** Object ids (aId). Books are BOOK + project index, project objects
+ *  THING + project index. */
+export const ID = {
+  room: 0,
+  monitor: 1,
+  lamp: 2,
+  poster: 3,
+  notepad: 4,
+  figure: 5,
+  whiteboard: 6,
+  chair: 7,
+  blind: 8,
+  pane: 9,
+  book: 10,
+  thing: 20,
+  lightSwitch: 30,
+  record: 31,
+  drawer: 32,
+} as const;
+
+/** The night table beside the desk (v4): the project objects' display. */
+export const NIGHT_TABLE = { x: 1.25, z: -1.66, top: 0.62, w: 0.54, d: 0.4 } as const;
+/** Its own small warm light: a picture light on the wall above it. */
+export const SIDE_LIGHT = new THREE.Vector3(NIGHT_TABLE.x, 1.05, BACK + 0.2);
+/** The chair's post, on the floor (it spins about this). */
+export const CHAIR_AT = new THREE.Vector3(-0.05, 0, -1.02);
+/** The roller blind: the top of its sheet, in the window. */
+export const BLIND_TOP = WINDOW.y + WINDOW.h / 2 + 0.02;
+/** The drawer, at the desk's front right; it slides out along +z. */
+export const DRAWER = { x: 0.52, y: DESK_TOP - 0.075, z: DESK_Z + 0.36 } as const;
+/** The record player's spindle, on the desk's back right. */
+export const RECORD_AT = new THREE.Vector3(0.66, DESK_TOP + 0.04, DESK_Z - 0.2);
+/** The light switch, on the back wall right of the poster. */
+export const SWITCH_AT = new THREE.Vector3(1.45, 1.22, BACK + 0.012);
 
 /** The whiteboard of the week, on the back wall above the desk. */
 export const WHITEBOARD = { x: 0.08, y: 1.9, z: BACK + 0.03, w: 0.78, h: 0.5 } as const;
@@ -62,6 +94,12 @@ export const SPOTS = {
   notepad: new THREE.Vector3(0.5, DESK_TOP + 0.01, DESK_Z + 0.12),
   shelf: new THREE.Vector3(-1.62, 1.38, BACK + 0.12),
   whiteboard: new THREE.Vector3(WHITEBOARD.x, WHITEBOARD.y, WHITEBOARD.z + 0.02),
+  chair: new THREE.Vector3(-0.05, 0.75, -0.9),
+  blind: new THREE.Vector3(LEFT + 0.04, WINDOW.y + 0.3, WINDOW.z),
+  switch: SWITCH_AT.clone().add(new THREE.Vector3(0, 0, 0.01)),
+  record: RECORD_AT.clone(),
+  drawer: new THREE.Vector3(DRAWER.x, DRAWER.y, DRAWER.z + 0.01),
+  table: new THREE.Vector3(NIGHT_TABLE.x, NIGHT_TABLE.top + 0.05, NIGHT_TABLE.z),
 } as const;
 
 export type Look = { premium: boolean };
@@ -170,7 +208,7 @@ const WOOD = 1;
 const PLASTER = 2;
 const FLOOR = 3;
 
-function roomParts(look: Look, potX: number): Part[] {
+function roomParts(look: Look, potX: number, table: boolean): Part[] {
   const C = palette(look);
   const p: Part[] = [];
   // Shell: floor, back wall, left wall. Subdivided so the baked light pools,
@@ -211,22 +249,6 @@ function roomParts(look: Look, potX: number): Part[] {
   p.push(box(1.56, 0.32, 0.02, [0, DESK_TOP - 0.22, DESK_Z - 0.3], C.deskLeg));
   p.push(box(0.42, 0.018, 0.13, [0.05, DESK_TOP + 0.009, DESK_Z + 0.2], C.bezel));
 
-  // Chair, turned toward the desk: seat, back, post and a star base.
-  const chair = new THREE.Vector3(-0.05, 0, -1.02);
-  const turn = 0.75;
-  const at = (dx: number, y: number, dz: number): [number, number, number] => {
-    const s = Math.sin(turn);
-    const c = Math.cos(turn);
-    return [chair.x + dx * c + dz * s, y, chair.z - dx * s + dz * c];
-  };
-  p.push(box(0.5, 0.07, 0.48, at(0, 0.48, 0), C.chair, { rot: [0, turn, 0], seg: [3, 1, 3] }));
-  p.push(box(0.46, 0.4, 0.06, at(0, 0.76, 0.25), C.chair, { rot: [-0.12, turn, 0], seg: [3, 3, 1] }));
-  p.push(cyl(0.025, 0.025, 0.4, at(0, 0.25, 0), C.chairMetal, { seg: 8 }));
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    p.push(box(0.3, 0.03, 0.04, at(Math.cos(a) * 0.15, 0.05, Math.sin(a) * 0.15), C.chairMetal, { rot: [0, -a + turn, 0] }));
-  }
-
   // Shelf on the back wall, left of the desk (the books are their own meshes).
   const sx = -1.45;
   for (const y of [SHELF_LOW, SHELF_HIGH]) p.push(box(0.8, 0.03, 0.24, [sx, y, SHELF_Z], C.shelf, { seg: [8, 1, 2], tex: WOOD }));
@@ -242,8 +264,29 @@ function roomParts(look: Look, potX: number): Part[] {
     );
   }
 
+  // The night table (v4): a slab, four slim legs, a low shelf; and the
+  // picture light above it that lights the display.
+  if (table) {
+    const T = NIGHT_TABLE;
+    p.push(box(T.w, 0.03, T.d, [T.x, T.top + 0.015, T.z], C.desk, { seg: [8, 1, 6], tex: WOOD }));
+    for (const [dx, dz] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ] as const) {
+      p.push(box(0.03, T.top, 0.03, [T.x + dx * (T.w / 2 - 0.03), T.top / 2, T.z + dz * (T.d / 2 - 0.03)], C.deskLeg));
+    }
+    p.push(box(T.w - 0.06, 0.02, T.d - 0.06, [T.x, 0.16, T.z], C.deskLeg));
+    const L = SIDE_LIGHT;
+    p.push(box(0.06, 0.03, 0.012, [L.x, L.y + 0.03, BACK + 0.006], C.lamp));
+    p.push(rod(new THREE.Vector3(L.x, L.y + 0.03, BACK + 0.01), new THREE.Vector3(L.x, L.y + 0.03, L.z - 0.03), 0.008, C.lamp));
+    p.push(cyl(0.03, 0.045, 0.05, [L.x, L.y + 0.015, L.z], C.lamp, { seg: 12, rot: [0.5, 0, 0] }));
+    p.push(cyl(0.022, 0.022, 0.006, [L.x, L.y - 0.008, L.z + 0.008], C.bulb, { seg: 10, emit: -1, rot: [0.5, 0, 0] }));
+  }
+
   // A floor plant to the right of the desk: a stray prop, gone in v3.
-  if (!look.premium) {
+  if (!look.premium && !table) {
     p.push(cyl(0.16, 0.12, 0.34, [1.18, 0.17, -1.72], C.pot, { seg: 14 }));
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * Math.PI * 2;
@@ -286,6 +329,91 @@ function lampParts(look: Look): Part[] {
     cyl(0.035, 0.11, 0.13, [LAMP_BULB.x, LAMP_BULB.y + 0.06, LAMP_BULB.z], C.lamp, { seg: 14, rot: [0, 0, 0.2], id }),
     // The bulb: emissive while the lamp is on (negative = follows the lamp).
     cyl(0.035, 0.035, 0.03, [LAMP_BULB.x, LAMP_BULB.y, LAMP_BULB.z], C.bulb, { seg: 10, emit: -1, id }),
+  ];
+}
+
+/** The chair, turned toward the desk: seat, back, post and a star base.
+ *  Baked in place, moved to the origin (it spins about its post). */
+function chairParts(look: Look): Part[] {
+  const C = palette(look);
+  const p: Part[] = [];
+  const chair = CHAIR_AT;
+  const id = ID.chair;
+  const turn = 0.75;
+  const at = (dx: number, y: number, dz: number): [number, number, number] => {
+    const s = Math.sin(turn);
+    const c = Math.cos(turn);
+    return [chair.x + dx * c + dz * s, y, chair.z - dx * s + dz * c];
+  };
+  p.push(box(0.5, 0.07, 0.48, at(0, 0.48, 0), C.chair, { rot: [0, turn, 0], seg: [3, 1, 3], id }));
+  p.push(box(0.46, 0.4, 0.06, at(0, 0.76, 0.25), C.chair, { rot: [-0.12, turn, 0], seg: [3, 3, 1], id }));
+  p.push(cyl(0.025, 0.025, 0.4, at(0, 0.25, 0), C.chairMetal, { seg: 8, id }));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    p.push(box(0.3, 0.03, 0.04, at(Math.cos(a) * 0.15, 0.05, Math.sin(a) * 0.15), C.chairMetal, { rot: [0, -a + turn, 0], id }));
+  }
+
+  return p;
+}
+
+/** The roller blind: a box at the top of the window and the sheet, built
+ *  hanging all the way down; the scene scales it from the top. */
+function blindParts(look: Look): Part[] {
+  const C = palette(look);
+  const id = ID.blind;
+  const { z, w, h } = WINDOW;
+  const x = LEFT + 0.05;
+  return [
+    box(0.05, 0.05, w + 0.1, [x, BLIND_TOP + 0.02, z], C.sill, { id }),
+    box(0.006, h + 0.02, w, [x + 0.008, BLIND_TOP - (h + 0.02) / 2, z], "#6f695f", { id, seg: [1, 6, 1] }),
+    box(0.014, 0.016, w + 0.02, [x + 0.01, BLIND_TOP - h - 0.02, z], C.deskLeg, { id }),
+    box(0.008, 0.05, 0.008, [x + 0.012, BLIND_TOP - h - 0.05, z + w * 0.3], C.lamp, { id }),
+  ];
+}
+
+/** A drawer in the desk's front right, closed. */
+function drawerParts(look: Look): Part[] {
+  const C = palette(look);
+  const id = ID.drawer;
+  const { x, y, z } = DRAWER;
+  return [
+    box(0.42, 0.08, 0.02, [x, y, z - 0.01], C.desk, { id, tex: WOOD }),
+    box(0.4, 0.06, 0.4, [x, y - 0.004, z - 0.22], C.deskLeg, { id }),
+    box(0.12, 0.012, 0.016, [x, y + 0.004, z + 0.008], C.lamp, { id }),
+  ];
+}
+
+/** A light switch for the room light. */
+function switchParts(look: Look): Part[] {
+  const C = palette(look);
+  const id = ID.lightSwitch;
+  const s = SWITCH_AT;
+  return [
+    box(0.07, 0.11, 0.012, [s.x, s.y, s.z], C.pot, { id }),
+    box(0.022, 0.04, 0.014, [s.x, s.y, s.z + 0.01], C.object, { id }),
+  ];
+}
+
+/** A small record player; the platter is its own mesh (it turns). */
+function recordParts(look: Look): Part[] {
+  const C = palette(look);
+  const id = ID.record;
+  const r = RECORD_AT;
+  return [
+    box(0.22, 0.035, 0.17, [r.x + 0.02, DESK_TOP + 0.018, r.z], C.objectDark, { id }),
+    box(0.006, 0.006, 0.09, [r.x + 0.09, DESK_TOP + 0.045, r.z + 0.01], C.chairMetal, { id, rot: [0, 0.35, 0] }),
+    cyl(0.012, 0.012, 0.012, [r.x + 0.1, DESK_TOP + 0.042, r.z - 0.05], C.chairMetal, { seg: 10, id }),
+    box(0.012, 0.006, 0.012, [r.x + 0.11, DESK_TOP + 0.038, r.z + 0.065], C.lamp, { id, emit: -0.6 }),
+  ];
+}
+function platterParts(look: Look): Part[] {
+  const C = palette(look);
+  const id = ID.record;
+  const r = RECORD_AT;
+  return [
+    cyl(0.068, 0.068, 0.006, [r.x, DESK_TOP + 0.039, r.z], "#151412", { seg: 24, id }),
+    cyl(0.024, 0.024, 0.0015, [r.x, DESK_TOP + 0.0425, r.z], C.lamp, { seg: 16, id }),
+    box(0.012, 0.0016, 0.006, [r.x + 0.04, DESK_TOP + 0.0425, r.z], "#3a3733", { id }),
   ];
 }
 
@@ -347,15 +475,18 @@ function bookParts(count: number, look: Look) {
 export type ThingScreen = { center: THREE.Vector3; w: number; h: number; rot: [number, number, number] };
 export type Thing = { slug: string; parts: Part[]; spot: THREE.Vector3; screen?: ThingScreen; glow?: THREE.Vector3 };
 
-const DESK_Y = DESK_TOP + 0.001;
-const LOW_Y = SHELF_LOW + 0.015;
 const HIGH_Y = SHELF_HIGH + 0.015;
+/** The night table's top surface; the display sits in two rows on it. */
+const TY = NIGHT_TABLE.top + 0.031;
+const TX = NIGHT_TABLE.x;
+const BACK_ROW = NIGHT_TABLE.z - 0.1;
+const FRONT_ROW = NIGHT_TABLE.z + 0.1;
 
 /** Launches: a small rocket on a stand. */
 function rocket(id: number, C: Palette): Thing {
-  const x = -1.74;
-  const z = SHELF_Z + 0.02;
-  const y = LOW_Y;
+  const x = TX - 0.17;
+  const z = BACK_ROW;
+  const y = TY;
   const p: Part[] = [
     cyl(0.045, 0.05, 0.014, [x, y + 0.007, z], C.objectDark, { seg: 16, id }),
     cyl(0.004, 0.004, 0.05, [x, y + 0.035, z], C.chairMetal, { seg: 6, id }),
@@ -373,9 +504,9 @@ function rocket(id: number, C: Palette): Thing {
 
 /** Family dashboard: a small framed tile display, standing. */
 function tiles(id: number, C: Palette): Thing {
-  const x = -1.5;
-  const z = SHELF_Z;
-  const y = LOW_Y;
+  const x = TX;
+  const z = BACK_ROW - 0.02;
+  const y = TY;
   const lean = -0.14;
   const p: Part[] = [box(0.17, 0.125, 0.014, [x, y + 0.064, z], C.objectDark, { rot: [lean, 0, 0], id })];
   const cols = [C.object, C.lamp, "#8f8a80", C.object];
@@ -391,10 +522,10 @@ function tiles(id: number, C: Palette): Thing {
 
 /** Still: a small browser window as a pane of glass on a foot. */
 function browserCard(id: number, C: Palette): Thing {
-  const x = -1.27;
-  const z = SHELF_Z + 0.01;
-  const y = LOW_Y;
-  const w = 0.16;
+  const x = TX + 0.17;
+  const z = BACK_ROW + 0.01;
+  const y = TY;
+  const w = 0.14;
   const h = 0.11;
   const cy = y + 0.016 + h / 2;
   const p: Part[] = [
@@ -425,46 +556,48 @@ function terminal(id: number, C: Palette): Thing {
 
 /** Morning Brief: a phone face up on the desk; its screen is a texture. */
 function phone(id: number, C: Palette): Thing {
-  const x = 0.7;
-  const z = DESK_Z + 0.25;
-  const rotY = -0.35;
-  const p: Part[] = [box(0.075, 0.008, 0.15, [x, DESK_Y + 0.004, z], C.objectDark, { rot: [0, rotY, 0], id })];
+  const x = TX + 0.01;
+  const z = FRONT_ROW;
+  const rotY = -0.2;
+  const p: Part[] = [box(0.075, 0.008, 0.15, [x, TY + 0.004, z], C.objectDark, { rot: [0, rotY, 0], id })];
   return {
     slug: "morning-brief",
     parts: p,
-    spot: new THREE.Vector3(x, DESK_Y + 0.01, z),
-    screen: { center: new THREE.Vector3(x, DESK_Y + 0.0085, z), w: 0.066, h: 0.14, rot: [-Math.PI / 2, 0, rotY] },
+    spot: new THREE.Vector3(x, TY + 0.01, z),
+    screen: { center: new THREE.Vector3(x, TY + 0.0085, z), w: 0.066, h: 0.14, rot: [-Math.PI / 2, 0, rotY] },
   };
 }
 
 /** Feed: a tablet on the desk, headline rows on its screen. */
 function tablet(id: number, C: Palette): Thing {
-  const x = -0.7;
-  const z = DESK_Z + 0.27;
-  const rotY = 0.3;
-  const p: Part[] = [box(0.2, 0.008, 0.14, [x, DESK_Y + 0.004, z], C.objectDark, { rot: [0, rotY, 0], id })];
+  const x = TX - 0.16;
+  const z = FRONT_ROW;
+  const rotY = 0.35;
+  const p: Part[] = [box(0.16, 0.008, 0.11, [x, TY + 0.004, z], C.objectDark, { rot: [0, rotY, 0], id })];
   return {
     slug: "feed",
     parts: p,
-    spot: new THREE.Vector3(x, DESK_Y + 0.01, z),
-    screen: { center: new THREE.Vector3(x, DESK_Y + 0.0085, z), w: 0.186, h: 0.126, rot: [-Math.PI / 2, 0, rotY] },
+    spot: new THREE.Vector3(x, TY + 0.01, z),
+    screen: { center: new THREE.Vector3(x, TY + 0.0085, z), w: 0.148, h: 0.1, rot: [-Math.PI / 2, 0, rotY] },
   };
 }
 
 /** keyhints: a few loose keycaps by the keyboard, one in the accent. */
 function keycaps(id: number, C: Palette): Thing {
+  const kx = TX + 0.17;
+  const kz = FRONT_ROW;
   const caps: [number, number, number, string][] = [
-    [0.32, DESK_Z + 0.31, 0.3, C.object],
-    [0.355, DESK_Z + 0.34, -0.2, C.lamp],
-    [0.39, DESK_Z + 0.3, 0.7, C.object],
-    [0.345, DESK_Z + 0.275, 1.1, "#8f8a80"],
+    [kx - 0.03, kz - 0.005, 0.3, C.object],
+    [kx + 0.005, kz + 0.025, -0.2, C.lamp],
+    [kx + 0.035, kz - 0.01, 0.7, C.object],
+    [kx - 0.005, kz - 0.035, 1.1, "#8f8a80"],
   ];
   const p: Part[] = [];
   for (const [x, z, r, col] of caps) {
-    p.push(box(0.024, 0.01, 0.024, [x, DESK_Y + 0.005, z], col, { rot: [0, r, 0], id }));
-    p.push(box(0.017, 0.005, 0.017, [x, DESK_Y + 0.0125, z], col, { rot: [0, r, 0], id }));
+    p.push(box(0.024, 0.01, 0.024, [x, TY + 0.005, z], col, { rot: [0, r, 0], id }));
+    p.push(box(0.017, 0.005, 0.017, [x, TY + 0.0125, z], col, { rot: [0, r, 0], id }));
   }
-  return { slug: "keyhints", parts: p, spot: new THREE.Vector3(0.355, DESK_Y + 0.01, DESK_Z + 0.31) };
+  return { slug: "keyhints", parts: p, spot: new THREE.Vector3(kx, TY + 0.01, kz) };
 }
 
 const THINGS: Record<string, (id: number, C: Palette) => Thing> = {
@@ -528,6 +661,10 @@ const OCCLUDERS: Occluder[] = [
   // The chair on the floor and the rug, the whiteboard and poster on the wall.
   ob(-0.32, 0.44, -1.3, 0.22, 0.52, -0.74, 0.45),
   ob(WHITEBOARD.x - 0.41, WHITEBOARD.y - 0.27, BACK, WHITEBOARD.x + 0.41, WHITEBOARD.y + 0.27, BACK + 0.02, 0.4),
+  // The night table on the floor and the wall, the display on its top.
+  ob(NIGHT_TABLE.x - 0.27, NIGHT_TABLE.top, NIGHT_TABLE.z - 0.2, NIGHT_TABLE.x + 0.27, NIGHT_TABLE.top + 0.03, NIGHT_TABLE.z + 0.2, 0.45),
+  ob(NIGHT_TABLE.x - 0.22, NIGHT_TABLE.top + 0.03, NIGHT_TABLE.z - 0.16, NIGHT_TABLE.x + 0.22, NIGHT_TABLE.top + 0.1, NIGHT_TABLE.z - 0.06, 0.35),
+  ob(RECORD_AT.x - 0.09, DESK_TOP, RECORD_AT.z - 0.085, RECORD_AT.x + 0.13, DESK_TOP + 0.035, RECORD_AT.z + 0.085, 0.45),
   ob(0.64, 1.35, BACK, 1.26, 2.15, BACK + 0.025, 0.4),
 ];
 const cp = new THREE.Vector3();
@@ -542,7 +679,7 @@ function contact(p: THREE.Vector3) {
   return ao;
 }
 
-export type Channels = { sky: number; ao: number; lamp: number; win: number; glow: number };
+export type Channels = { sky: number; ao: number; lamp: number; win: number; glow: number; side: number };
 
 /** The light channels at one vertex. Exported for tests. */
 export function channels(p: THREE.Vector3, n: THREE.Vector3, look: Look = V2): Channels {
@@ -593,7 +730,14 @@ export function channels(p: THREE.Vector3, n: THREE.Vector3, look: Look = V2): C
       : 0;
   ao *= 1 - 0.55 * underDesk;
   if (look.premium) ao *= contact(p);
-  return { sky, ao, lamp, win, glow };
+
+  // The night table's picture light: a small warm cone, down and out.
+  const toSide = tmp.d.copy(SIDE_LIGHT).sub(p);
+  const dsd = toSide.length();
+  toSide.divideScalar(dsd || 1);
+  const sideCone = THREE.MathUtils.smoothstep(toSide.y, 0.25, 0.8);
+  const side = (Math.max(0, n.dot(toSide)) * sideCone) / (1 + 9 * dsd * dsd) + (0.05 * Math.max(0, n.dot(toSide))) / (1 + 6 * dsd * dsd);
+  return { sky, ao, lamp, win, glow, side };
 }
 
 /** Which axis a face normal mostly points along. */
@@ -619,6 +763,7 @@ function bakeParts(parts: Part[], look: Look) {
     const l2 = new Float32Array(pos.count * 3);
     const ids = new Float32Array(pos.count).fill(id);
     const texs = new Float32Array(pos.count);
+    const sides = new Float32Array(pos.count);
     const a = new THREE.Color(color);
     for (let i = 0; i < pos.count; i++) {
       P.fromBufferAttribute(pos, i);
@@ -628,12 +773,14 @@ function bakeParts(parts: Part[], look: Look) {
       l1.set([c.sky, c.ao, c.lamp], i * 3);
       l2.set([c.win, c.glow, emit], i * 3);
       texs[i] = tex ? tex * 3 + axisOf(N) : 0;
+      sides[i] = c.side;
     }
     flat.setAttribute("albedo", new THREE.BufferAttribute(albedo, 3));
     flat.setAttribute("aL1", new THREE.BufferAttribute(l1, 3));
     flat.setAttribute("aL2", new THREE.BufferAttribute(l2, 3));
     flat.setAttribute("aId", new THREE.BufferAttribute(ids, 1));
     flat.setAttribute("aTex", new THREE.BufferAttribute(texs, 1));
+    flat.setAttribute("aSide", new THREE.BufferAttribute(sides, 1));
     flat.deleteAttribute("normal");
     return flat;
   });
@@ -652,11 +799,17 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
   const things = slugs.flatMap((slug, i) => {
     const make = THINGS[slug];
     if (!make) return [];
-    const t = make(ID.book + i, C);
+    const t = make(ID.thing + i, C);
     return [{ slug, index: i, geometry: bakeParts(t.parts, look), spot: t.spot, screen: t.screen, glow: t.glow }];
   });
   return {
-    room: bakeParts(roomParts(look, things.length ? -1.12 : -1.25), look),
+    room: bakeParts(roomParts(look, things.length ? -1.12 : -1.25, things.length > 0), look),
+    chair: bakeAt(chairParts(look), look, CHAIR_AT),
+    blind: bakeAt(blindParts(look), look, new THREE.Vector3(0, BLIND_TOP, 0)),
+    drawer: bakeParts(drawerParts(look), look),
+    lightSwitch: bakeParts(switchParts(look), look),
+    record: bakeParts(recordParts(look), look),
+    platter: bakeAt(platterParts(look), look, RECORD_AT),
     whiteboard: bakeParts(whiteboardParts(look), look),
     monitor: bakeParts(monitorParts(look), look),
     lamp: bakeParts(lampParts(look), look),
@@ -668,6 +821,16 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
   };
 }
 export type RoomGeometry = ReturnType<typeof buildRoom>;
+
+/** Baked in place (so it is lit where it stands), then moved so `origin`
+ *  is the mesh's origin: for things that turn, slide or roll. */
+function bakeAt(parts: Part[], look: Look, origin: THREE.Vector3) {
+  const g = bakeParts(parts, look);
+  g.translate(-origin.x, -origin.y, -origin.z);
+  g.computeBoundingSphere();
+  g.computeBoundingBox();
+  return g;
+}
 
 /** Baked where the middle slot stands (so it is lit like the shelf), then
  *  moved back to the origin for the scene to place per slot. */
@@ -682,7 +845,8 @@ function bakeFigure(look: Look) {
 }
 
 export function disposeRoom(g: RoomGeometry) {
-  for (const x of [g.room, g.whiteboard, g.monitor, g.lamp, g.poster, g.notepad, g.figure]) x.dispose();
+  for (const x of [g.room, g.whiteboard, g.monitor, g.lamp, g.poster, g.notepad, g.figure, g.chair, g.blind, g.drawer, g.lightSwitch, g.record, g.platter])
+    x.dispose();
   g.books.forEach((b) => b.geometry.dispose());
   g.things.forEach((t) => t.geometry.dispose());
 }

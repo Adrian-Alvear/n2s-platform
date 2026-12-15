@@ -2,15 +2,20 @@
 
 import { Html } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { Project } from "../motion/projects";
 import { AxaDemo } from "./axa-demo";
 import { fadeIntro, INTRO_SECONDS, lampIntro } from "./intro";
-import { drawBoard, drawPhone, drawTablet, type Board } from "./room-canvas";
-import type { AboutInfo, Features, Panel, Tier } from "./room-entry";
+import { boardStroke, drawBoard, drawPhone, drawTablet, paintBoard, type Board } from "./room-canvas";
+import { available, type Act } from "./discover";
+import type { AboutInfo, Features, Panel, RoomState, Tier } from "./room-entry";
 import {
+  BLIND_TOP,
   buildRoom,
+  CHAIR_AT,
+  RECORD_AT,
+  SIDE_LIGHT,
   channels,
   disposeRoom,
   FIGURE_SLOTS,
@@ -20,6 +25,8 @@ import {
   SCREEN,
   SPOTS,
   WHITEBOARD,
+  WINDOW,
+  LEFT,
 } from "./room-geometry";
 import {
   applyLighting,
@@ -34,6 +41,7 @@ import {
   paletteAt,
   roomMaterial,
 } from "./room-material";
+import { ScreenBrowser, type BrowserHandle } from "./screen-browser";
 import { ScreenSite, type ScreenPage } from "./screen-site";
 import { slotStates, type StudioStatus } from "./studio-status";
 import "./signature.css";
@@ -52,7 +60,7 @@ import "./signature.css";
  * post-processing. Detail textures load after the reveal, into the same
  * samplers, so they never recompile anything.
  */
-export type View = "wide" | "screen" | "tour";
+export type View = "wide" | "screen" | "tour" | "board";
 
 const FOV = 32;
 const WIDE = {
@@ -77,6 +85,14 @@ function screenPose(aspect: number, pos: THREE.Vector3, target: THREE.Vector3, f
   const dist = Math.max((SCREEN.height * m) / 2 / t, (SCREEN.width * (full ? 1.0 : 1.08)) / 2 / (t * aspect));
   target.copy(SCREEN.center);
   pos.copy(SCREEN.center).add(new THREE.Vector3(0, 0, dist * (full ? 1.004 : 1)));
+}
+
+/** Face the whiteboard, close enough to draw on it. */
+function boardPose(aspect: number, pos: THREE.Vector3, target: THREE.Vector3) {
+  const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  const dist = Math.max((WHITEBOARD.h * 1.3) / 2 / t, (WHITEBOARD.w * 1.15) / 2 / (t * aspect));
+  target.set(WHITEBOARD.x, WHITEBOARD.y, WHITEBOARD.z);
+  pos.set(WHITEBOARD.x, WHITEBOARD.y - 0.04, WHITEBOARD.z + dist);
 }
 
 /** Scroll tour: a smooth path around the room, ending facing the desk. */
@@ -121,6 +137,21 @@ const easeQuint = (x: number) => (x < 0.5 ? 16 * x ** 5 : 1 - Math.pow(-2 * x + 
 const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
 const smooth = THREE.MathUtils.smoothstep;
 
+/** Where the first-visit hint dots sit (the egg has none: it is hidden). */
+const HINTS: [Act, THREE.Vector3][] = [
+  ["lamp", SPOTS.lamp],
+  ["blind", SPOTS.blind],
+  ["switch", SPOTS.switch],
+  ["chair", SPOTS.chair],
+  ["record", SPOTS.record],
+  ["drawer", SPOTS.drawer],
+  ["board", SPOTS.whiteboard],
+];
+const hintOn = (a: Act, f: Features) => available(a, f);
+const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+/** Clicking anywhere on the window works the blind: an unseen hit area. */
+const HIT = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
+
 /** Mutations of three objects kept outside components (the hooks lint
  *  can't see that three objects are mutable by design). */
 const setCursor = (el: HTMLElement, c: string) => {
@@ -131,6 +162,24 @@ const setUniform = (m: THREE.ShaderMaterial, k: string, v: number) => {
 };
 const setColor = (m: THREE.ShaderMaterial, k: string, c: THREE.Color) => {
   (m.uniforms[k]!.value as THREE.Color).copy(c);
+};
+const refresh = (t: THREE.Texture | null | undefined) => {
+  if (t) t.needsUpdate = true;
+};
+type Pen = { on: boolean; last: [number, number] };
+/** A pen move on the board: true when a stroke was drawn. */
+function penMove(pen: Pen, canvas: HTMLCanvasElement, p: [number, number], start: boolean) {
+  if (start) {
+    pen.on = true;
+    pen.last = p;
+  }
+  if (!pen.on) return false;
+  boardStroke(canvas, pen.last, p);
+  pen.last = p;
+  return true;
+}
+const penUp = (pen: Pen) => {
+  pen.on = false;
 };
 
 type Props = {
@@ -149,6 +198,18 @@ type Props = {
   studio: StudioStatus | null;
   about: AboutInfo;
   board: Board;
+  /** v4: the room's movable things, the browser's path, the phone layout,
+   *  and which discoverables are found (for the hint dots). */
+  room: RoomState;
+  path: string;
+  phone: boolean;
+  found: Set<Act>;
+  screenSeen: boolean;
+  onAct: (a: Act) => void;
+  onPath: (p: string) => void;
+  onEscape: () => void;
+  onStandUp: () => void;
+  boardClear: number;
   onReady: () => void;
   onArrive: (v: View) => void;
   onPickScreen: () => void;
@@ -169,7 +230,7 @@ function Room(props: Props) {
   const geo = useMemo(() => buildRoom(projects.length, look, slugs), [projects.length, look, slugs]);
   useEffect(() => () => disposeRoom(geo), [geo]);
   const mats = useMemo(
-    () => ({ room: roomMaterial(), halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial() }),
+    () => ({ room: roomMaterial(), halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial(), side: haloMaterial() }),
     [],
   );
   const dotGeo = useMemo(() => new THREE.SphereGeometry(0.006, 8, 6), []);
@@ -277,6 +338,7 @@ function Room(props: Props) {
       setUniform(mats.halo, "uOpacity", glow);
       setUniform(mats.cone, "uOpacity", glow);
       setUniform(mats.term, "uOpacity", 0.55 * (0.4 + 0.6 * fade));
+      setUniform(mats.side, "uOpacity", 0.55 * lampK);
       words.board.color.copy(lightOf(mats.room, boardLight, tint)).multiplyScalar(1.1);
       words.tablet.color.setScalar(0.55 + 0.35 * fade);
     },
@@ -296,10 +358,13 @@ function Room(props: Props) {
     setColor(mats.halo, "uColor", halo);
     setColor(mats.cone, "uColor", halo);
     setColor(mats.term, "uColor", new THREE.Color("#e8b878"));
+    setColor(mats.side, "uColor", new THREE.Color("#ffc98a"));
+    setUniform(mats.room, "uSideOn", features.things ? 1 : 0);
+    setUniform(mats.room, "uRoomL", features.roomlight && props.room.light ? 1 : 0);
     retint();
     gl.setClearColor(palette.clear);
     invalidate();
-  }, [features.daynight, features.mood, features.egg, features.city, hour, lampOn, ember, mats, palette, gl, invalidate, retint]);
+  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, hour, lampOn, ember, mats, palette, gl, invalidate, retint]);
 
   // Camera: flights between poses. `from` is wherever the camera is when
   // the view changes, so a reversal mid-flight never jumps.
@@ -322,7 +387,7 @@ function Room(props: Props) {
     f.fromPos.copy(camera.position);
     f.fromTarget.copy(f.target);
     f.t = reduced ? 1 : 0; // reduced motion: an instant cut
-    f.dur = view === "screen" && features.site ? PUSH_SECONDS : FLY_SECONDS;
+    f.dur = view === "screen" && (features.site || features.browser) ? PUSH_SECONDS : FLY_SECONDS;
     // Leaving the wide view ends the entrance at once.
     const i = intro.current;
     if (i.t < INTRO_SECONDS) {
@@ -331,7 +396,7 @@ function Room(props: Props) {
     }
     if (view === "tour") Object.assign(tour.current, { p: 0, goal: 0, end: false });
     invalidate();
-  }, [view, reduced, camera, invalidate, features.site, retint]);
+  }, [view, reduced, camera, invalidate, features.site, features.browser, retint]);
 
   // Scroll tour input: wheel and touch move a goal along the path; the
   // camera eases toward it. Reduced motion: each gesture jumps one stop.
@@ -490,7 +555,57 @@ function Room(props: Props) {
     };
   }, [camera, size, geo]);
 
+  // v4: the movable things. Eased in the frame loop; reduced motion cuts.
+  const blind = useRef<THREE.Mesh>(null);
+  const drawer = useRef<THREE.Mesh>(null);
+  const chair = useRef<THREE.Group>(null);
+  const platter = useRef<THREE.Mesh>(null);
+  const moves = useRef({ blind: 0.06, drawer: 0, chair: 0 });
+  const playing = features.music && props.room.playing && !reduced;
+  useEffect(() => {
+    invalidate();
+    if (!playing) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") invalidate();
+    }, 66);
+    return () => clearInterval(id);
+  }, [playing, invalidate]);
+  useEffect(() => {
+    invalidate();
+  }, [props.room, invalidate]);
+
+  // The whiteboard: draw on it in the board view; Clear repaints it.
+  const drawing = useRef<Pen>({ on: false, last: [0, 0] });
+  const boardCanvas = words.board.map?.image as HTMLCanvasElement | undefined;
+  const { boardClear } = props;
+  useEffect(() => {
+    if (!boardClear || !boardCanvas) return;
+    paintBoard(boardCanvas, props.board);
+    refresh(words.board.map);
+    invalidate();
+  }, [boardClear, boardCanvas, props.board, words, invalidate]);
+  const canDraw = features.draw && view === "board" && props.arrived === "board";
+  const drawAt = (e: ThreeEvent<PointerEvent>, start: boolean) => {
+    if (!canDraw || !e.uv || !boardCanvas) return;
+    e.stopPropagation();
+    if (start) (e.target as unknown as Element | null)?.setPointerCapture?.(e.pointerId);
+    if (!penMove(drawing.current, boardCanvas, [e.uv.x, 1 - e.uv.y], start)) return;
+    refresh(words.board.map);
+    invalidate();
+  };
+
+  // First-visit hints: a soft dot on each thing that can be touched, until
+  // it has been found. Shown once the entrance has settled.
+  const [settled, setSettled] = useState(false);
+
+  // The browser follows the room's path (a book or object opens its page).
+  const browser = useRef<BrowserHandle>(null);
+  useEffect(() => {
+    browser.current?.go(props.path);
+  }, [props.path]);
+
   const halo = useRef<THREE.Mesh>(null);
+  const sideHalo = useRef<THREE.Mesh>(null);
   const termHalo = useRef<THREE.Mesh>(null);
   const side = useMemo(() => new THREE.Vector3(), []);
   const { onReady, onArrive, onTourEnd } = props;
@@ -502,6 +617,7 @@ function Room(props: Props) {
       ready.current = true;
       if (intro.current.t < 0) intro.current.t = 0;
       if (phoneIndex >= 0) notify(intro.current.t < INTRO_SECONDS ? 4600 : 1200);
+      window.setTimeout(() => setSettled(true), intro.current.t < INTRO_SECONDS ? INTRO_SECONDS * 1000 : 300);
     }
     const f = fly.current;
     const aspect = state.size.width / state.size.height;
@@ -520,7 +636,8 @@ function Room(props: Props) {
       }
     }
     if (f.view === "wide") widePose(aspect, goalPos, goalTarget);
-    else if (f.view === "screen") screenPose(aspect, goalPos, goalTarget, features.site);
+    else if (f.view === "screen") screenPose(aspect, goalPos, goalTarget, features.site || features.browser);
+    else if (f.view === "board") boardPose(aspect, goalPos, goalTarget);
     else tourPose(t.p, aspect, goalPos, goalTarget);
 
     if (f.t < 1) {
@@ -584,22 +701,43 @@ function Room(props: Props) {
       if (m) m.position.z = ease1(i, hover.current === ID.book + i ? 0.07 : 0);
     });
     things.current.forEach((g, i) => {
-      if (g) g.position.y = ease1(100 + i, hover.current === ID.book + geo.things[i]!.index ? 0.025 : 0);
+      if (g) g.position.y = ease1(100 + i, hover.current === ID.thing + geo.things[i]!.index ? 0.02 : 0);
     });
 
     // The phone's screen.
     const now = performance.now() / 1000;
     if (phoneIndex >= 0) {
       const ph = phone.current;
-      const on = hover.current === ID.book + geo.things[phoneIndex]!.index || now < ph.until ? 1 : 0;
+      const on = hover.current === ID.thing + geo.things[phoneIndex]!.index || now < ph.until ? 1 : 0;
       const k = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 6);
       ph.v = Math.abs(on - ph.v) < 0.002 ? on : ph.v + (on - ph.v) * k;
       if (ph.v !== on) moving = true;
       words.phone.color.setScalar(0.1 + 0.85 * ph.v);
     }
 
+    // v4: the blind rolls, the drawer slides, the chair spins, the record turns.
+    const r = props.room;
+    const km = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 4);
+    const mv = moves.current;
+    const toward = (k: "blind" | "drawer" | "chair", goal: number, rate = km) => {
+      const cur = mv[k];
+      const next = Math.abs(goal - cur) < 1e-3 ? goal : cur + (goal - cur) * rate;
+      mv[k] = next;
+      if (next !== goal) moving = true;
+      return next;
+    };
+    const b = toward("blind", features.blind && r.blind ? 1 : 0.06);
+    if (blind.current) blind.current.scale.y = b;
+    setUniform(mats.room, "uBlind", (b - 0.06) / 0.94);
+    const dr = toward("drawer", features.drawer && r.drawer ? 1 : 0);
+    if (drawer.current) drawer.current.position.z = dr * 0.24;
+    const ch = toward("chair", features.chair ? r.spin * Math.PI * 2 : 0, reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 2.2));
+    if (chair.current) chair.current.rotation.y = ch;
+    if (platter.current && playing) platter.current.rotation.y -= Math.min(dt, 0.1) * 3.5;
+
     // The halos face the camera.
     halo.current?.quaternion.copy(cam.quaternion);
+    sideHalo.current?.quaternion.copy(cam.quaternion);
     termHalo.current?.quaternion.copy(cam.quaternion);
 
     // Workers: working ones type (a small bob), done ones lean back; after
@@ -625,21 +763,88 @@ function Room(props: Props) {
   });
 
   const live = view === "screen";
+  const mountBrowser = features.browser && !props.phone && props.screenSeen;
   const screenH = Math.round(screenPx / (SCREEN.width / SCREEN.height));
   const legacy = page !== "home" && page !== "about" && page !== "contact" ? projects.find((p) => p.slug === page) : undefined;
   const axa = geo.things.find((t) => t.slug === "axa");
-  const axaPick = axa ? handlers(ID.book + axa.index, projects[axa.index]!.title, () => props.onPickProject("axa")) : {};
+  const axaPick = axa ? handlers(ID.thing + axa.index, projects[axa.index]!.title, () => props.onPickProject("axa")) : {};
   return (
     <group ref={root} visible={false}>
       <mesh geometry={geo.room} material={mats.room} />
       {features.board && (
-        <>
+        <group {...(features.draw && view === "wide" ? handlers(ID.whiteboard, "Draw on the board", () => props.onAct("board")) : {})}>
           <mesh geometry={geo.whiteboard} material={mats.room} />
-          <mesh position={[WHITEBOARD.x, WHITEBOARD.y, WHITEBOARD.z + 0.0005]} material={words.board}>
+          <mesh
+            position={[WHITEBOARD.x, WHITEBOARD.y, WHITEBOARD.z + 0.0005]}
+            material={words.board}
+            onPointerDown={(e) => drawAt(e, true)}
+            onPointerMove={(e) => drawAt(e, false)}
+            onPointerUp={() => penUp(drawing.current)}
+            onPointerOver={() => canDraw && setCursor(gl.domElement, "crosshair")}
+            onPointerOut={() => {
+              penUp(drawing.current);
+              if (canDraw) setCursor(gl.domElement, "");
+            }}
+          >
             <planeGeometry args={[WHITEBOARD.w * 0.96, WHITEBOARD.h * 0.96]} />
           </mesh>
-        </>
+        </group>
       )}
+
+      {/* v4: the movable things. Each one is a switch in the dev panel. */}
+      <group ref={chair} position={CHAIR_AT} {...(features.chair ? handlers(ID.chair, "Spin the chair", () => props.onAct("chair")) : {})}>
+        <mesh geometry={geo.chair} material={mats.room} />
+      </group>
+      <mesh
+        ref={blind}
+        geometry={geo.blind}
+        material={mats.room}
+        position={[0, BLIND_TOP, 0]}
+        scale={[1, 0.06, 1]}
+        visible={features.blind}
+        {...(features.blind ? handlers(ID.blind, props.room.blind ? "Raise the blind" : "Lower the blind", () => props.onAct("blind")) : {})}
+      />
+      {features.blind && (
+        <mesh
+          position={[LEFT + 0.07, WINDOW.y, WINDOW.z]}
+          rotation={[0, Math.PI / 2, 0]}
+          material={HIT}
+          {...handlers(ID.blind, props.room.blind ? "Raise the blind" : "Lower the blind", () => props.onAct("blind"))}
+        >
+          <planeGeometry args={[WINDOW.w, WINDOW.h]} />
+        </mesh>
+      )}
+      <mesh
+        ref={drawer}
+        geometry={geo.drawer}
+        material={mats.room}
+        visible={features.drawer}
+        {...(features.drawer ? handlers(ID.drawer, props.room.drawer ? "Close the drawer" : "Open the drawer", () => props.onAct("drawer")) : {})}
+      />
+      <mesh
+        geometry={geo.lightSwitch}
+        material={mats.room}
+        visible={features.roomlight}
+        {...(features.roomlight ? handlers(ID.lightSwitch, props.room.light ? "Room light off" : "Room light on", () => props.onAct("switch")) : {})}
+      />
+      <group visible={features.music} {...(features.music ? handlers(ID.record, props.room.playing ? "Stop the record" : "Play a record", () => props.onAct("record")) : {})}>
+        <mesh geometry={geo.record} material={mats.room} />
+        <mesh ref={platter} geometry={geo.platter} material={mats.room} position={RECORD_AT} />
+      </group>
+      {features.things && (
+        <mesh ref={sideHalo} position={[SIDE_LIGHT.x, SIDE_LIGHT.y - 0.03, SIDE_LIGHT.z + 0.03]} material={mats.side} raycast={() => null}>
+          <planeGeometry args={[0.28, 0.28]} />
+        </mesh>
+      )}
+      {features.hints &&
+        settled &&
+        view === "wide" &&
+        props.arrived === "wide" &&
+        HINTS.filter(([k]) => !props.found.has(k) && hintOn(k, features)).map(([k, at]) => (
+          <Html key={k} position={at} center zIndexRange={[4, 0]} pointerEvents="none" wrapperClass="room-dot-wrap">
+            <span className="room-dot" aria-hidden="true" />
+          </Html>
+        ))}
       <mesh
         geometry={geo.monitor}
         material={mats.room}
@@ -657,7 +862,7 @@ function Room(props: Props) {
       <mesh geometry={geo.lamp} material={mats.room} {...handlers(ID.lamp, lampOn ? "Lamp off" : "Lamp on", props.onToggleLamp)} />
       <mesh geometry={geo.poster} material={mats.room} {...handlers(ID.poster, "About", () => props.onPanel("about"))} />
       <mesh geometry={geo.notepad} material={mats.room} {...handlers(ID.notepad, "Contact", () => props.onPanel("contact"))} />
-      {!features.things &&
+      {(features.books || !features.things) &&
         geo.books.map((b, i) => (
           <mesh
             key={i}
@@ -675,7 +880,7 @@ function Room(props: Props) {
           ref={(g) => {
             things.current[i] = g;
           }}
-          {...handlers(ID.book + t.index, projects[t.index]!.title, () => props.onPickProject(t.slug))}
+          {...handlers(ID.thing + t.index, projects[t.index]!.title, () => props.onPickProject(t.slug))}
         >
           <mesh geometry={t.geometry} material={mats.room} />
           {t.screen && (
@@ -731,13 +936,29 @@ function Room(props: Props) {
         <div
           className="room-screen"
           data-compact={screenPx < 900 ? "" : undefined}
-          data-site={live && features.site ? "" : undefined}
+          data-site={live && features.site && !features.browser ? "" : undefined}
+          data-browser={features.browser ? "" : undefined}
           style={{ width: screenPx, height: screenH }}
+          // Clicks on the screen's page stay there: bubbling on, the canvas
+          // would raycast the monitor behind and zoom straight back in.
+          onPointerDown={stop}
+          onPointerUp={stop}
+          onClick={stop}
           inert={!live}
           aria-hidden={!live}
         >
+          {mountBrowser && (
+            <ScreenBrowser ref={browser} start={props.path} onPath={props.onPath} onEscape={props.onEscape} onStandUp={props.onStandUp} />
+          )}
           {!live && features.living ? (
-            <AxaDemo />
+            <div className="room-screen-over">
+              <AxaDemo />
+            </div>
+          ) : mountBrowser ? null : features.browser ? (
+            <div className="room-screen-over rb-poster">
+              <span>N2S</span>
+              <small>{props.path === "/" ? "" : props.path}</small>
+            </div>
           ) : features.site ? (
             <ScreenSite
               projects={projects}

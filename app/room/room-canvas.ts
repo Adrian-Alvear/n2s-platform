@@ -79,12 +79,19 @@ function texture(c: HTMLCanvasElement) {
 
 /** The whiteboard's writing, on a transparent canvas of the board's aspect. */
 export function drawBoard(board: Board, scale = 1) {
-  const W = Math.round(1248 * scale);
-  const H = Math.round(800 * scale);
   const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
+  c.width = Math.round(1248 * scale);
+  c.height = Math.round(800 * scale);
+  paintBoard(c, board);
+  return texture(c);
+}
+
+/** (Re)paint the board's writing into its canvas: clears any drawing. */
+export function paintBoard(c: HTMLCanvasElement, board: Board) {
+  const scale = c.width / 1248;
   const g = c.getContext("2d")!;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, c.width, c.height);
   g.scale(scale, scale);
   const r = rng(7);
   const fam = fontFamily();
@@ -128,7 +135,8 @@ export function drawBoard(board: Board, scale = 1) {
   // A small arrow from the list toward the monitor below the board.
   stroke(g, [[1110, 560], [1130, 640], [1100, 720]], r, 4, 5, INK);
   stroke(g, [[1084, 700], [1100, 722], [1124, 706]], r, 3, 5, INK);
-  return texture(c);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+
 }
 
 /** The phone's lock screen with the brief's notification. `on` 0..1. */
@@ -213,4 +221,21 @@ export function drawTablet(scale = 1) {
     g.fillRect(620, y - 14, 64, 64);
   });
   return texture(c);
+}
+
+/** A marker stroke drawn on the board, from a to b (canvas fractions, y
+ *  down). The visitor's drawing: it lives only until the page reloads. */
+export function boardStroke(c: HTMLCanvasElement, a: [number, number], b: [number, number]) {
+  const g = c.getContext("2d")!;
+  g.save();
+  g.strokeStyle = INK;
+  g.globalAlpha = 0.9;
+  g.lineWidth = Math.max(2, c.width * 0.0055);
+  g.lineCap = "round";
+  g.lineJoin = "round";
+  g.beginPath();
+  g.moveTo(a[0] * c.width, a[1] * c.height);
+  g.lineTo(b[0] * c.width, b[1] * c.height);
+  g.stroke();
+  g.restore();
 }
