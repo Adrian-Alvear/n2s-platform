@@ -67,7 +67,39 @@ export const ID = {
   lightSwitch: 30,
   record: 31,
   drawer: 32,
+  /** v5: the practical lights. */
+  pendants: 33,
+  floorLamp: 34,
+  track: 35,
 } as const;
+
+/**
+ * Room v5, "warm": the room lit only by practical lights, as in Adrian's
+ * two evening references — a floor lamp with a fabric shade washing the
+ * corner up and down, three Edison wire-cage pendants over the display
+ * table, small black track spots grazing the back wall, a soft rug, warm
+ * taupe walls, a dark wood floor with a sheen. These lights are not baked:
+ * room-material.ts lights every surface with them per pixel (cones, a
+ * falloff, the two table tops as shadow casters), so their washes stay
+ * crisp on the walls and each one switches without a rebake.
+ */
+export const CEILING = 2.45;
+/** The floor lamp, in the back-left corner between the shelves and the window. */
+export const FLOOR_LAMP = { x: -2.05, z: -1.86, shade: 1.46 } as const;
+export const FLOOR_LAMP_BULB = new THREE.Vector3(FLOOR_LAMP.x, FLOOR_LAMP.shade, FLOOR_LAMP.z);
+/** The Edison pendants: bulb centres, over the night table, at three heights. */
+export const PENDANTS = [
+  new THREE.Vector3(1.04, 1.5, -1.58),
+  new THREE.Vector3(1.27, 1.3, -1.72),
+  new THREE.Vector3(1.5, 1.6, -1.6),
+] as const;
+/** The track: a bar on the ceiling; each spot's head and what it aims at. */
+export const TRACK_Z = -1.62;
+export const TRACK_SPOTS = [
+  { at: new THREE.Vector3(-1.45, CEILING - 0.13, TRACK_Z), aim: new THREE.Vector3(-1.45, 1.35, BACK) },
+  { at: new THREE.Vector3(0.08, CEILING - 0.13, TRACK_Z), aim: new THREE.Vector3(0.08, 1.75, BACK) },
+  { at: new THREE.Vector3(0.95, CEILING - 0.13, TRACK_Z), aim: new THREE.Vector3(0.95, 1.6, BACK) },
+] as const;
 
 /** The night table beside the desk (v4): the project objects' display. */
 export const NIGHT_TABLE = { x: 1.25, z: -1.66, top: 0.62, w: 0.54, d: 0.4 } as const;
@@ -100,9 +132,12 @@ export const SPOTS = {
   record: RECORD_AT.clone(),
   drawer: new THREE.Vector3(DRAWER.x, DRAWER.y, DRAWER.z + 0.01),
   table: new THREE.Vector3(NIGHT_TABLE.x, NIGHT_TABLE.top + 0.05, NIGHT_TABLE.z),
+  pendants: PENDANTS[1].clone(),
+  floorLamp: FLOOR_LAMP_BULB.clone().add(new THREE.Vector3(0, 0.05, 0)),
+  track: TRACK_SPOTS[1].at.clone(),
 } as const;
 
-export type Look = { premium: boolean };
+export type Look = { premium: boolean; warm?: boolean };
 const V2: Look = { premium: false };
 
 /** Dark studio palette (app/motion L1): near-black warm, off-white, one
@@ -156,7 +191,17 @@ const C3: Palette = {
   board: "#aca79e",
   object: "#cfc9bd",
 };
-const palette = (look: Look) => (look.premium ? C3 : C2);
+/** v5: warm taupe walls, a dark warm wood floor, a soft rug. */
+const C5: Palette = {
+  ...C3,
+  wall: "#8a7a67",
+  wallLeft: "#807160",
+  floor: "#3a2a1e",
+  rug: "#7b6a56",
+  sill: "#6f6356",
+  frame: "#2b2620",
+};
+const palette = (look: Look) => (look.warm ? C5 : look.premium ? C3 : C2);
 
 type Part = { g: THREE.BufferGeometry; color: string; emit?: number; id?: number; tex?: number };
 
@@ -216,7 +261,12 @@ function roomParts(look: Look, potX: number, table: boolean): Part[] {
   p.push({ g: place(new THREE.PlaneGeometry(6, 6, 40, 40), [0.4, 0, 0.6], [-Math.PI / 2, 0, 0]), color: C.floor, tex: FLOOR });
   p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 36, 26), [0.4, 2.2, BACK]), color: C.wall, tex: PLASTER });
   p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 36, 26), [LEFT, 2.2, 0.6], [0, Math.PI / 2, 0]), color: C.wallLeft, tex: PLASTER });
-  p.push(box(2.2, 0.012, 1.5, [0.1, 0.006, -0.75], C.rug, { seg: [12, 1, 8] }));
+  if (look.warm) {
+    // A soft rug with a darker border, and a ceiling for the lights to hang from.
+    p.push(box(2.3, 0.012, 1.6, [0.1, 0.006, -0.75], "#4f4337", { seg: [12, 1, 8] }));
+    p.push(box(2.1, 0.014, 1.4, [0.1, 0.008, -0.75], C.rug, { seg: [14, 1, 10] }));
+    p.push({ g: place(new THREE.PlaneGeometry(6, 6, 20, 20), [0.4, CEILING, 0.6], [Math.PI / 2, 0, 0]), color: "#3d342b", tex: PLASTER });
+  } else p.push(box(2.2, 0.012, 1.5, [0.1, 0.006, -0.75], C.rug, { seg: [12, 1, 8] }));
 
   // The window: a pane (coloured by the time of day), a frame, a cross bar
   // and a sill.
@@ -298,6 +348,84 @@ function roomParts(look: Look, potX: number, table: boolean): Part[] {
         }),
       );
     }
+  }
+  return p;
+}
+
+/** An Edison bulb in a black wire cage, on a cord from the ceiling. */
+function pendantParts(): Part[] {
+  const id = ID.pendants;
+  const black = "#1b1916";
+  const p: Part[] = [];
+  for (const b of PENDANTS) {
+    const r = 0.062;
+    const top = b.y + 0.085;
+    const bot = b.y - 0.075;
+    p.push(rod(new THREE.Vector3(b.x, CEILING, b.z), new THREE.Vector3(b.x, top + 0.03, b.z), 0.005, black, id));
+    p.push(cyl(0.035, 0.035, 0.006, [b.x, CEILING - 0.003, b.z], black, { seg: 12, id }));
+    p.push(cyl(0.017, 0.017, 0.045, [b.x, top + 0.012, b.z], black, { seg: 10, id }));
+    // The cage: six ribs from the cap, out to the waist, in to the foot.
+    const ring = (y: number, rr: number) =>
+      Array.from({ length: 6 }, (_, i) => {
+        const a = (i / 6) * Math.PI * 2 + 0.3;
+        return new THREE.Vector3(b.x + Math.cos(a) * rr, y, b.z + Math.sin(a) * rr);
+      });
+    const capR = ring(top - 0.005, 0.02);
+    const hi = ring(b.y + 0.04, r);
+    const lo = ring(b.y - 0.035, r);
+    const foot = new THREE.Vector3(b.x, bot, b.z);
+    for (let i = 0; i < 6; i++) {
+      p.push(rod(capR[i]!, hi[i]!, 0.0035, black, id));
+      p.push(rod(hi[i]!, lo[i]!, 0.0035, black, id));
+      p.push(rod(lo[i]!, foot, 0.0035, black, id));
+      p.push(rod(hi[i]!, hi[(i + 1) % 6]!, 0.0035, black, id));
+      p.push(rod(lo[i]!, lo[(i + 1) % 6]!, 0.0035, black, id));
+    }
+    // The bulb: amber glass around a bright filament (emissive, follows the switch).
+    const g = new THREE.SphereGeometry(0.036, 12, 9);
+    g.scale(1, 1.3, 1);
+    p.push({ g: place(g, [b.x, b.y - 0.005, b.z]), color: "#ffb35c", emit: -0.85, id });
+    p.push(cyl(0.006, 0.006, 0.05, [b.x, b.y - 0.005, b.z], "#fff0c8", { seg: 6, emit: -1, id }));
+  }
+  return p;
+}
+
+/** The floor lamp: a round base, a slim brass pole, a tall fabric drum
+ *  that glows when it is on. */
+function floorLampParts(look: Look): Part[] {
+  const C = palette(look);
+  const id = ID.floorLamp;
+  const { x, z, shade } = FLOOR_LAMP;
+  return [
+    cyl(0.13, 0.14, 0.022, [x, 0.011, z], "#1d1b18", { seg: 18, id }),
+    cyl(0.011, 0.011, shade - 0.04, [x, (shade - 0.04) / 2, z], C.lamp, { seg: 8, id }),
+    cyl(0.15, 0.185, 0.3, [x, shade + 0.02, z], "#c99f6c", { seg: 22, emit: -0.72, id }),
+    cyl(0.152, 0.152, 0.012, [x, shade + 0.17, z], "#a9875e", { seg: 22, emit: -0.5, id }),
+    cyl(0.187, 0.187, 0.012, [x, shade - 0.13, z], "#a9875e", { seg: 22, emit: -0.5, id }),
+  ];
+}
+
+/** The track: a black bar on the ceiling; three small black spot heads,
+ *  each on a stem, turned to what it lights. */
+function trackParts(): Part[] {
+  const id = ID.track;
+  const black = "#191715";
+  const p: Part[] = [box(2.7, 0.022, 0.03, [-0.25, CEILING - 0.011, TRACK_Z], black, { id })];
+  for (const { at, aim } of TRACK_SPOTS) {
+    p.push(box(0.012, 0.09, 0.012, [at.x, CEILING - 0.065, at.z], black, { id }));
+    const dir = aim.clone().sub(at).normalize();
+    const back = at.clone().addScaledVector(dir, -0.045);
+    const front = at.clone().addScaledVector(dir, 0.05);
+    const g = new THREE.CylinderGeometry(0.03, 0.026, 0.095, 14);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir));
+    const mid = back.clone().add(front).multiplyScalar(0.5);
+    g.translate(mid.x, mid.y, mid.z);
+    p.push({ g, color: black, id });
+    const lens = new THREE.CylinderGeometry(0.02, 0.02, 0.004, 12);
+    lens.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir));
+    const lp = at.clone().addScaledVector(dir, 0.098);
+    lens.translate(lp.x, lp.y, lp.z);
+    p.push({ g: lens, color: "#fff0d0", emit: -1, id });
   }
   return p;
 }
@@ -781,7 +909,7 @@ function bakeParts(parts: Part[], look: Look) {
     flat.setAttribute("aId", new THREE.BufferAttribute(ids, 1));
     flat.setAttribute("aTex", new THREE.BufferAttribute(texs, 1));
     flat.setAttribute("aSide", new THREE.BufferAttribute(sides, 1));
-    flat.deleteAttribute("normal");
+    // v5: the facet normals stay, for the per-pixel practical lights.
     return flat;
   });
   const merged = mergeGeometries(geoms)!;
@@ -818,6 +946,9 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
     books: books.map((b) => ({ geometry: bakeParts([b.part], look), spine: b.spine })),
     things,
     figure: bakeFigure(look),
+    practical: look.warm
+      ? { pendants: bakeParts(pendantParts(), look), floorLamp: bakeParts(floorLampParts(look), look), track: bakeParts(trackParts(), look) }
+      : null,
   };
 }
 export type RoomGeometry = ReturnType<typeof buildRoom>;
@@ -849,4 +980,5 @@ export function disposeRoom(g: RoomGeometry) {
     x.dispose();
   g.books.forEach((b) => b.geometry.dispose());
   g.things.forEach((t) => t.geometry.dispose());
+  if (g.practical) for (const x of Object.values(g.practical)) x.dispose();
 }

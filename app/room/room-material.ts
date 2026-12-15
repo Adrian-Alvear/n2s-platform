@@ -160,6 +160,30 @@ export function loadDetail(m: THREE.ShaderMaterial, key: "uWood" | "uPlaster", u
   });
 }
 
+/** v5: the practical lights' colours, all near 2700 K. */
+export const PRACTICAL = {
+  pendant: new THREE.Color("#ff9a45").multiplyScalar(0.9),
+  floor: new THREE.Color("#ffb66c").multiplyScalar(2.2),
+  track: new THREE.Color("#ffc58a").multiplyScalar(2.4),
+} as const;
+
+/** Where the practical lights are, for the shader (positions from
+ *  room-geometry, passed in so this module stays free of it). */
+export type PracticalRig = {
+  pendants: readonly THREE.Vector3[];
+  floor: THREE.Vector3;
+  track: readonly { at: THREE.Vector3; aim: THREE.Vector3 }[];
+};
+export function setPracticalRig(m: THREE.ShaderMaterial, rig: PracticalRig) {
+  const u = m.uniforms;
+  rig.pendants.forEach((p, i) => (u.uPend!.value as THREE.Vector3[])[i]!.copy(p));
+  (u.uFloorP!.value as THREE.Vector3).copy(rig.floor);
+  rig.track.forEach((t, i) => {
+    (u.uTrackP!.value as THREE.Vector3[])[i]!.copy(t.at);
+    (u.uTrackD!.value as THREE.Vector3[])[i]!.copy(t.aim).sub(t.at).normalize();
+  });
+}
+
 export function roomMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -188,6 +212,20 @@ export function roomMaterial() {
       uSideOn: { value: 1 },
       uRoomL: { value: 0 },
       uBlind: { value: 0 },
+      /** v5: the practical lights (0 = the v4 room, no per-pixel lights). */
+      uWarm: { value: 0 },
+      uAmb: { value: 1 },
+      uSheen: { value: 1 },
+      uPend: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+      uPendC: { value: PRACTICAL.pendant.clone() },
+      uPendOn: { value: 1 },
+      uFloorP: { value: new THREE.Vector3() },
+      uFloorC: { value: PRACTICAL.floor.clone() },
+      uFloorOn: { value: 1 },
+      uTrackP: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
+      uTrackD: { value: [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0)] },
+      uTrackC: { value: PRACTICAL.track.clone() },
+      uTrackOn: { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 albedo;
@@ -203,8 +241,10 @@ export function roomMaterial() {
       varying float vId;
       varying float vTex;
       varying vec3 vPos;
+      varying vec3 vNor;
       void main() {
         vAlb = albedo; vL1 = aL1; vL2 = aL2; vId = aId; vTex = aTex; vSide = aSide;
+        vNor = normalize(mat3(modelMatrix) * normal);
         vec4 w = modelMatrix * vec4(position, 1.0);
         vPos = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
@@ -213,6 +253,9 @@ export function roomMaterial() {
     fragmentShader: /* glsl */ `
       uniform vec3 uSky, uGround, uWin, uLamp, uGlow, uPane, uSide;
       uniform float uLampOn, uHover, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean, uSideOn, uRoomL, uBlind;
+      uniform float uWarm, uAmb, uSheen, uPendOn, uFloorOn, uTrackOn;
+      uniform vec3 uPend[3], uTrackP[3], uTrackD[3], uFloorP, uPendC, uFloorC, uTrackC;
+      varying vec3 vNor;
       varying float vSide;
       uniform sampler2D uWood, uPlaster;
       varying vec3 vAlb;
@@ -232,6 +275,53 @@ export function roomMaterial() {
         float lit = step(0.86, hash(cell)) * step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7);
         return vec3(0.010, 0.012, 0.018) + vec3(1.0, 0.78, 0.5) * lit * (0.35 + 0.5 * hash(cell + 7.0));
       }
+      // A table top between the surface and the light: 0 in its shadow.
+      float slab(vec3 p, vec3 L, float y, vec4 r) {
+        if (p.y > y - 0.012 || L.y < y) return 1.0;
+        float t = (y - p.y) / (L.y - p.y);
+        vec2 q = mix(p.xz, L.xz, t);
+        vec2 d = min(q - r.xy, r.zw - q);
+        return 1.0 - 0.92 * smoothstep(-0.04, 0.04, min(d.x, d.y));
+      }
+      float shadow(vec3 p, vec3 L) {
+        return slab(p, L, 0.75, vec4(-0.85, -2.08, 0.85, -1.36)) * slab(p, L, 0.62, vec4(0.98, -1.86, 1.52, -1.46));
+      }
+      // One light: its direction l (to the light), the falloff, the facing.
+      float reach(vec3 p, vec3 n, vec3 L, float k, out vec3 l) {
+        vec3 d = L - p;
+        float r2 = dot(d, d);
+        l = d * inversesqrt(r2);
+        return max(dot(n, l), 0.0) / (1.0 + k * r2);
+      }
+      // The floor's sheen: a soft, broad reflection of a light in the wood.
+      float sheen(vec3 p, vec3 n, vec3 l, vec3 v) {
+        return pow(max(dot(reflect(-v, n), l), 0.0), 18.0);
+      }
+      vec3 practical(vec3 p, vec3 n) {
+        vec3 v = normalize(cameraPosition - p);
+        bool floorish = n.y > 0.9 && p.y < 0.03;
+        vec3 sum = vec3(0.0);
+        vec3 l;
+        // Pendants: bare bulbs, everywhere at once, strongest on the display.
+        for (int i = 0; i < 3; i++) {
+          float a = reach(p, n, uPend[i], 9.0, l) * shadow(p, uPend[i]);
+          sum += uPendC * a * uPendOn;
+          if (floorish) sum += uPendC * uPendOn * sheen(p, n, l, v) * 0.5 / (1.0 + 2.0 * dot(uPend[i] - p, uPend[i] - p));
+        }
+        // The floor lamp: a cone up and a cone down out of the drum, and a
+        // little through the fabric.
+        float f = reach(p, n, uFloorP, 1.6, l) * shadow(p, uFloorP);
+        float cones = smoothstep(0.42, 0.62, -l.y) * 1.1 + smoothstep(0.55, 0.75, l.y) + 0.14;
+        sum += uFloorC * f * cones * uFloorOn;
+        if (floorish) sum += uFloorC * uFloorOn * sheen(p, n, l, v) * 0.25 / (1.0 + dot(uFloorP - p, uFloorP - p));
+        // Track spots: tight cones grazing the back wall.
+        for (int i = 0; i < 3; i++) {
+          float a = reach(p, n, uTrackP[i], 1.2, l) * shadow(p, uTrackP[i]);
+          float c = dot(-l, uTrackD[i]);
+          sum += uTrackC * a * smoothstep(0.9, 0.965, c) * uTrackOn;
+        }
+        return sum * uLampK;
+      }
       void main() {
         vec3 alb = vAlb;
         if (vTex > 0.5 && uDetail > 0.0) {
@@ -245,14 +335,17 @@ export function roomMaterial() {
           float k = mat < 1.5 ? 0.55 : mat < 2.5 ? 0.35 : 0.4;
           alb *= mix(1.0, clamp(d, 0.4, 1.6), k * uDetail);
         }
-        vec3 L = (mix(uGround, uSky, vL1.x) + uWin * vL2.x * (1.0 - 0.85 * uBlind) + uGlow * vL2.y) * uFade
+        vec3 L = (mix(uGround, uSky, vL1.x) * uAmb + uWin * vL2.x * (1.0 - 0.85 * uBlind) + uGlow * vL2.y) * uFade
           + uLamp * (uLampOn * uLampK * vL1.z)
           + uSide * (uSideOn * uLampK * vSide)
           + vec3(1.0, 0.93, 0.84) * (uRoomL * uFade * (0.42 + 0.38 * vL1.x));
+        if (uWarm > 0.5) L += practical(vPos, normalize(vNor)) * mix(1.0, vL1.y, 0.5);
         vec3 c = alb * L * vL1.y;
         float e = vL2.z;
+        // Emissives follow their own switch: the desk lamp, or (v5) a practical.
+        float on = abs(vId - 33.0) < 0.5 ? uPendOn : abs(vId - 34.0) < 0.5 ? uFloorOn : abs(vId - 35.0) < 0.5 ? uTrackOn : uLampOn;
         if (e > 0.0) c = mix(c, alb, e * mix(0.35, 1.0, uFade));
-        else if (e < 0.0) c = mix(c, alb * 1.6, -e * uLampOn * uLampK);
+        else if (e < 0.0) c = mix(c, alb * 1.6, -e * on * uLampK);
         if (abs(vId - 9.0) < 0.5) {
           c = uPane * mix(0.25, 1.0, uFade);
           if (uCity > 0.0) c = mix(c, c * 0.55 + city(vec2(vPos.z + 1.5, vPos.y)), uCity);

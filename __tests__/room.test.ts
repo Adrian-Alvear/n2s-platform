@@ -17,7 +17,8 @@ describe("/room", () => {
         expect(a.count).toBe(n);
         expect((a.array as Float32Array).every(Number.isFinite)).toBe(true);
       }
-      expect(geo.attributes.normal).toBeUndefined();
+      // v5 keeps the facet normals, for the per-pixel practical lights.
+      expect((geo.attributes.normal!.array as Float32Array).every(Number.isFinite)).toBe(true);
     }
   });
 
@@ -189,5 +190,47 @@ describe("/room v4", () => {
   it("credits every asset the room ships", () => {
     const credits = readFileSync("public/room/CREDITS.md", "utf8");
     for (const f of ["oak.webp", "plaster.webp", "night-piano.mp3"]) expect(credits).toContain(f);
+  });
+});
+
+describe("/room v5", () => {
+  it("builds the practical lights only in the warm look, with finite channels", () => {
+    const cold = buildRoom(7, { premium: true });
+    expect(cold.practical).toBeNull();
+    const g = buildRoom(7, { premium: true, warm: true });
+    for (const geo of Object.values(g.practical!)) {
+      expect(geo.attributes.position!.count).toBeGreaterThan(0);
+      expect((geo.attributes.normal!.array as Float32Array).every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it("hangs the pendants and the track below the ceiling, the floor lamp in the corner", async () => {
+    const { CEILING, PENDANTS, TRACK_SPOTS, FLOOR_LAMP, NIGHT_TABLE, BACK, LEFT } = await import("@/app/room/room-geometry");
+    for (const p of PENDANTS) {
+      expect(p.y).toBeLessThan(CEILING - 0.6);
+      expect(p.y).toBeGreaterThan(NIGHT_TABLE.top + 0.5);
+    }
+    for (const t of TRACK_SPOTS) expect(t.at.y).toBeLessThan(CEILING);
+    expect(FLOOR_LAMP.x - LEFT).toBeLessThan(0.4);
+    expect(FLOOR_LAMP.z - BACK).toBeLessThan(0.4);
+  });
+
+  it("counts the new lights as finds only when they are on", async () => {
+    const { available, DISCOVER } = await import("@/app/room/discover");
+    const all = { blind: true, roomlight: true, chair: true, music: true, drawer: true, draw: true, board: true, egg: true, objects: true };
+    expect(DISCOVER.filter((a) => available(a, { ...all, warm: true, premium: true }))).toHaveLength(11);
+    expect(DISCOVER.filter((a) => available(a, { ...all, warm: true, premium: false }))).toHaveLength(8);
+  });
+
+  it("gives Still's sidebar a tab for every page of the site, and reads the address", async () => {
+    const { siteTabs, resolveAddress } = await import("@/app/room/screen-browser");
+    const { PROJECTS } = await import("@/app/motion/projects");
+    const tabs = siteTabs(PROJECTS);
+    expect(tabs.map((t) => t.path)).toEqual(["/", "/about", "/contact", "/work", ...PROJECTS.map((p) => `/work/${p.slug}`)]);
+    expect(resolveAddress("n2s/about", tabs)).toBe("/about");
+    expect(resolveAddress("", tabs)).toBe("/");
+    expect(resolveAddress(PROJECTS[0]!.title.toLowerCase(), tabs)).toBe(`/work/${PROJECTS[0]!.slug}`);
+    expect(resolveAddress("/room", tabs)).toBe("/");
+    expect(resolveAddress("studio", tabs)).toBe("/studio");
   });
 });

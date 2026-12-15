@@ -27,9 +27,14 @@ import {
   WHITEBOARD,
   WINDOW,
   LEFT,
+  PENDANTS,
+  NIGHT_TABLE,
+  FLOOR_LAMP_BULB,
+  TRACK_SPOTS,
 } from "./room-geometry";
 import {
   applyLighting,
+  setPracticalRig,
   clonePalette,
   coneMaterial,
   HALO_COLORS,
@@ -41,7 +46,7 @@ import {
   paletteAt,
   roomMaterial,
 } from "./room-material";
-import { ScreenBrowser, type BrowserHandle } from "./screen-browser";
+import { NEW_TAB, ScreenBrowser, type BrowserHandle } from "./screen-browser";
 import { ScreenSite, type ScreenPage } from "./screen-site";
 import { slotStates, type StudioStatus } from "./studio-status";
 import "./signature.css";
@@ -62,10 +67,11 @@ import "./signature.css";
  */
 export type View = "wide" | "screen" | "tour" | "board";
 
-const FOV = 32;
+/** v5 frames a little wider and higher, for the ceiling and its lights. */
+const FOV = 36;
 const WIDE = {
   pos: new THREE.Vector3(2.55, 1.85, 2.15),
-  target: new THREE.Vector3(-0.3, 0.92, -1.6),
+  target: new THREE.Vector3(-0.3, 1.05, -1.6),
 };
 const FLY_SECONDS = 1.15;
 /** The push-in to the monitor: slower, the view turning before the dolly. */
@@ -146,6 +152,9 @@ const HINTS: [Act, THREE.Vector3][] = [
   ["record", SPOTS.record],
   ["drawer", SPOTS.drawer],
   ["board", SPOTS.whiteboard],
+  ["pendants", SPOTS.pendants],
+  ["floorlamp", SPOTS.floorLamp],
+  ["track", SPOTS.track],
 ];
 const hintOn = (a: Act, f: Features) => available(a, f);
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
@@ -225,12 +234,17 @@ function Room(props: Props) {
   const { view, reduced, projects, screenPx, page, features, hour, lampOn, studio, ember, tier } = props;
   const { gl, scene, camera, invalidate, size } = useThree();
   const root = useRef<THREE.Group>(null);
-  const look = useMemo(() => ({ premium: features.premium }), [features.premium]);
+  const look = useMemo(() => ({ premium: features.premium, warm: features.warm && features.premium }), [features.premium, features.warm]);
+  const warm = look.warm;
   const slugs = useMemo(() => (features.things ? projects.map((p) => p.slug) : []), [features.things, projects]);
   const geo = useMemo(() => buildRoom(projects.length, look, slugs), [projects.length, look, slugs]);
   useEffect(() => () => disposeRoom(geo), [geo]);
   const mats = useMemo(
-    () => ({ room: roomMaterial(), halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial(), side: haloMaterial() }),
+    () => {
+      const room = roomMaterial();
+      setPracticalRig(room, { pendants: PENDANTS, floor: FLOOR_LAMP_BULB, track: TRACK_SPOTS });
+      return { room, halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial(), side: haloMaterial(), pend: haloMaterial(), floor: haloMaterial(), track: haloMaterial() };
+    },
     [],
   );
   const dotGeo = useMemo(() => new THREE.SphereGeometry(0.006, 8, 6), []);
@@ -339,10 +353,14 @@ function Room(props: Props) {
       setUniform(mats.cone, "uOpacity", glow);
       setUniform(mats.term, "uOpacity", 0.55 * (0.4 + 0.6 * fade));
       setUniform(mats.side, "uOpacity", 0.55 * lampK);
+      const r = props.room;
+      setUniform(mats.pend, "uOpacity", (r.pendants ? 0.85 : 0) * lampK);
+      setUniform(mats.floor, "uOpacity", (r.floorLamp ? 0.5 : 0) * lampK);
+      setUniform(mats.track, "uOpacity", (r.track ? 0.7 : 0) * lampK);
       words.board.color.copy(lightOf(mats.room, boardLight, tint)).multiplyScalar(1.1);
       words.tablet.color.setScalar(0.55 + 0.35 * fade);
     },
-    [mats, features.mood, lampOn, words, boardLight, tint],
+    [mats, features.mood, lampOn, words, boardLight, tint, props.room],
   );
   useEffect(() => {
     if (features.daynight) paletteAt(hour, palette);
@@ -361,10 +379,20 @@ function Room(props: Props) {
     setColor(mats.side, "uColor", new THREE.Color("#ffc98a"));
     setUniform(mats.room, "uSideOn", features.things ? 1 : 0);
     setUniform(mats.room, "uRoomL", features.roomlight && props.room.light ? 1 : 0);
+    // v5: the practical lights; the ambient drops at night, so they carry the room.
+    const night = features.daynight ? nightAt(hour) : 1;
+    setUniform(mats.room, "uWarm", warm ? 1 : 0);
+    setUniform(mats.room, "uAmb", warm ? 1 - 0.55 * night : 1);
+    setUniform(mats.room, "uPendOn", props.room.pendants ? 1 : 0);
+    setUniform(mats.room, "uFloorOn", props.room.floorLamp ? 1 : 0);
+    setUniform(mats.room, "uTrackOn", props.room.track ? 1 : 0);
+    setColor(mats.pend, "uColor", new THREE.Color("#ffb060"));
+    setColor(mats.floor, "uColor", new THREE.Color("#ffad5c"));
+    setColor(mats.track, "uColor", new THREE.Color("#ffd6a0"));
     retint();
     gl.setClearColor(palette.clear);
     invalidate();
-  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, hour, lampOn, ember, mats, palette, gl, invalidate, retint]);
+  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, props.room.pendants, props.room.floorLamp, props.room.track, warm, hour, lampOn, ember, mats, palette, gl, invalidate, retint]);
 
   // Camera: flights between poses. `from` is wherever the camera is when
   // the view changes, so a reversal mid-flight never jumps.
@@ -456,16 +484,26 @@ function Room(props: Props) {
   const things = useRef<(THREE.Group | null)[]>([]);
   const pull = useRef<number[]>([]);
   const { onHover } = props;
+  // v5: an object on the night table is named above the display, never at
+  // the pointer, where the label would cover its neighbours.
+  const [tableLabel, setTableLabel] = useState<{ text: string; at: [number, number, number] } | null>(null);
+  const tableSpots = useMemo(() => {
+    const m = new Map<number, [number, number, number]>();
+    for (const t of geo.things) if (t.slug !== "axa") m.set(ID.thing + t.index, [t.spot.x, NIGHT_TABLE.top + 0.4, NIGHT_TABLE.z]);
+    return m;
+  }, [geo]);
   const setHover = useMemo(
     () => (id: number, label: string | null) => {
       if (hover.current === id) return;
       hover.current = id;
       setUniform(mats.room, "uHover", id);
       setCursor(gl.domElement, id >= 0 ? "pointer" : "");
-      onHover(label);
+      const at = tableSpots.get(id);
+      setTableLabel(at && label ? { text: label, at } : null);
+      onHover(at ? null : label);
       invalidate();
     },
-    [mats, gl, onHover, invalidate],
+    [mats, gl, onHover, invalidate, tableSpots],
   );
   const interactive = features.objects;
   const handlers = (id: number, label: string, onClick: () => void) =>
@@ -606,6 +644,7 @@ function Room(props: Props) {
 
   const halo = useRef<THREE.Mesh>(null);
   const sideHalo = useRef<THREE.Mesh>(null);
+  const bulbHalos = useRef<(THREE.Mesh | null)[]>([]);
   const termHalo = useRef<THREE.Mesh>(null);
   const side = useMemo(() => new THREE.Vector3(), []);
   const { onReady, onArrive, onTourEnd } = props;
@@ -738,6 +777,7 @@ function Room(props: Props) {
     // The halos face the camera.
     halo.current?.quaternion.copy(cam.quaternion);
     sideHalo.current?.quaternion.copy(cam.quaternion);
+    for (const h of bulbHalos.current) h?.quaternion.copy(cam.quaternion);
     termHalo.current?.quaternion.copy(cam.quaternion);
 
     // Workers: working ones type (a small bob), done ones lean back; after
@@ -831,10 +871,42 @@ function Room(props: Props) {
         <mesh geometry={geo.record} material={mats.room} />
         <mesh ref={platter} geometry={geo.platter} material={mats.room} position={RECORD_AT} />
       </group>
+      {geo.practical && (
+        <>
+          <mesh geometry={geo.practical.pendants} material={mats.room} {...handlers(ID.pendants, props.room.pendants ? "Pendants off" : "Pendants on", () => props.onAct("pendants"))} />
+          <mesh geometry={geo.practical.floorLamp} material={mats.room} {...handlers(ID.floorLamp, props.room.floorLamp ? "Floor lamp off" : "Floor lamp on", () => props.onAct("floorlamp"))} />
+          <mesh geometry={geo.practical.track} material={mats.room} {...handlers(ID.track, props.room.track ? "Spots off" : "Spots on", () => props.onAct("track"))} />
+          {/* Bloom without post: a soft additive disc on every bulb. */}
+          {PENDANTS.map((p, i) => (
+            <mesh key={`p${i}`} ref={(m) => void (bulbHalos.current[i] = m)} position={p} material={mats.pend} raycast={() => null}>
+              <planeGeometry args={[0.36, 0.36]} />
+            </mesh>
+          ))}
+          <mesh ref={(m) => void (bulbHalos.current[3] = m)} position={[FLOOR_LAMP_BULB.x + 0.04, FLOOR_LAMP_BULB.y + 0.02, FLOOR_LAMP_BULB.z + 0.06]} material={mats.floor} raycast={() => null}>
+            <planeGeometry args={[0.95, 0.95]} />
+          </mesh>
+          {TRACK_SPOTS.map((t, i) => (
+            <mesh
+              key={`t${i}`}
+              ref={(m) => void (bulbHalos.current[4 + i] = m)}
+              position={t.at.clone().addScaledVector(t.aim.clone().sub(t.at).normalize(), 0.1)}
+              material={mats.track}
+              raycast={() => null}
+            >
+              <planeGeometry args={[0.12, 0.12]} />
+            </mesh>
+          ))}
+        </>
+      )}
       {features.things && (
         <mesh ref={sideHalo} position={[SIDE_LIGHT.x, SIDE_LIGHT.y - 0.03, SIDE_LIGHT.z + 0.03]} material={mats.side} raycast={() => null}>
           <planeGeometry args={[0.28, 0.28]} />
         </mesh>
+      )}
+      {tableLabel && view === "wide" && (
+        <Html position={tableLabel.at} zIndexRange={[6, 0]} pointerEvents="none" wrapperClass="room-dot-wrap">
+          <span className="room-table-label">{tableLabel.text}</span>
+        </Html>
       )}
       {features.hints &&
         settled &&
@@ -948,7 +1020,15 @@ function Room(props: Props) {
           aria-hidden={!live}
         >
           {mountBrowser && (
-            <ScreenBrowser ref={browser} start={props.path} onPath={props.onPath} onEscape={props.onEscape} onStandUp={props.onStandUp} />
+            <ScreenBrowser
+              ref={browser}
+              start={props.path}
+              projects={projects}
+              live={props.arrived === "screen"}
+              onPath={props.onPath}
+              onEscape={props.onEscape}
+              onStandUp={props.onStandUp}
+            />
           )}
           {!live && features.living ? (
             <div className="room-screen-over">
@@ -957,7 +1037,7 @@ function Room(props: Props) {
           ) : mountBrowser ? null : features.browser ? (
             <div className="room-screen-over rb-poster">
               <span>N2S</span>
-              <small>{props.path === "/" ? "" : props.path}</small>
+              <small>{props.path === "/" || props.path === NEW_TAB ? "" : props.path}</small>
             </div>
           ) : features.site ? (
             <ScreenSite

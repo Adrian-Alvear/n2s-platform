@@ -3,10 +3,23 @@
  * time it is used ("Found 3 / 8"), and remembered in localStorage. A thing
  * whose dev-panel switch is off is left out of the count.
  */
-export type Act = "lamp" | "blind" | "switch" | "chair" | "record" | "drawer" | "board" | "egg";
-export const DISCOVER: Act[] = ["lamp", "blind", "switch", "chair", "record", "drawer", "board", "egg"];
+export type Act = "lamp" | "blind" | "switch" | "chair" | "record" | "drawer" | "board" | "egg" | "pendants" | "floorlamp" | "track";
+export const DISCOVER: Act[] = ["lamp", "blind", "switch", "chair", "record", "drawer", "board", "egg", "pendants", "floorlamp", "track"];
 
-type Switches = { blind: boolean; roomlight: boolean; chair: boolean; music: boolean; drawer: boolean; draw: boolean; board: boolean; egg: boolean; objects: boolean };
+type Switches = {
+  blind: boolean;
+  roomlight: boolean;
+  chair: boolean;
+  music: boolean;
+  drawer: boolean;
+  draw: boolean;
+  board: boolean;
+  egg: boolean;
+  objects: boolean;
+  /** v5: the practical lights (they need the premium look too). */
+  warm?: boolean;
+  premium?: boolean;
+};
 
 /** Is this discoverable in the room, with these switches? */
 export function available(a: Act, f: Switches) {
@@ -27,6 +40,10 @@ export function available(a: Act, f: Switches) {
       return f.draw && f.board;
     case "egg":
       return f.egg;
+    case "pendants":
+    case "floorlamp":
+    case "track":
+      return !!(f.warm && f.premium);
   }
 }
 

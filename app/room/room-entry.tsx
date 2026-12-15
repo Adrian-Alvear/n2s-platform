@@ -8,7 +8,7 @@ import type { Board } from "./room-canvas";
 import type { View } from "./room-scene";
 import { pageOrder, type ScreenPage } from "./screen-site";
 import { available, DISCOVER, FOUND_STORE, readFound, type Act } from "./discover";
-import { ScreenBrowser } from "./screen-browser";
+import { NEW_TAB, ScreenBrowser } from "./screen-browser";
 import { loadStudioStatus, type StudioStatus } from "./studio-status";
 import { unlockMatcher } from "./unlock";
 
@@ -30,7 +30,17 @@ export type RoomProject = Project;
 export type Panel = "about" | "contact" | "note" | null;
 export type { Act } from "./discover";
 /** v4: the room's movable things. `spin` counts the chair's turns. */
-export type RoomState = { blind: boolean; light: boolean; drawer: boolean; playing: boolean; spin: number };
+export type RoomState = {
+  blind: boolean;
+  light: boolean;
+  drawer: boolean;
+  playing: boolean;
+  spin: number;
+  /** v5: the practical lights, all on at first. */
+  pendants: boolean;
+  floorLamp: boolean;
+  track: boolean;
+};
 export type Tier = "low" | "high";
 export type Features = {
   objects: boolean;
@@ -56,6 +66,7 @@ export type Features = {
   drawer: boolean;
   draw: boolean;
   hints: boolean;
+  warm: boolean;
 };
 export type AboutInfo = {
   name: string;
@@ -80,6 +91,7 @@ const FEATURES: [keyof Features, string][] = [
   ["drawer", "Drawer note"],
   ["draw", "Draw on the board"],
   ["hints", "Hints + found counter"],
+  ["warm", "Warm practical lights"],
   ["board", "Whiteboard"],
   ["egg", "Hidden unlock"],
   ["premium", "Premium look"],
@@ -116,6 +128,7 @@ const ALL_ON: Features = {
   drawer: true,
   draw: true,
   hints: true,
+  warm: true,
 };
 const STORE = "room-v2-features";
 const TIER_STORE = "room-v3-tier";
@@ -169,9 +182,18 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   const [info, setInfo] = useState(false);
   const [studio, setStudio] = useState<StudioStatus | null>(null);
   // v4: the browser's path, the room's movable things, what has been found.
-  const [path, setPath] = useState("/");
+  const [path, setPath] = useState(NEW_TAB);
   const [screenSeen, setScreenSeen] = useState(false);
-  const [room, setRoom] = useState<RoomState>({ blind: false, light: false, drawer: false, playing: false, spin: 0 });
+  const [room, setRoom] = useState<RoomState>({
+    blind: false,
+    light: false,
+    drawer: false,
+    playing: false,
+    spin: 0,
+    pendants: true,
+    floorLamp: true,
+    track: true,
+  });
   const [found, setFound] = useState<Set<Act>>(() => new Set());
   const [boardClear, setBoardClear] = useState(0);
   const audio = useRef<HTMLAudioElement | null>(null);
@@ -227,6 +249,9 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
       setRoom((r) => ({ ...r, drawer: open }));
       setPanel(open ? "note" : null);
     } else if (a === "board") setView("board");
+    else if (a === "pendants") setRoom((r) => ({ ...r, pendants: !r.pendants }));
+    else if (a === "floorlamp") setRoom((r) => ({ ...r, floorLamp: !r.floorLamp }));
+    else if (a === "track") setRoom((r) => ({ ...r, track: !r.track }));
   };
   const closePanel = () => {
     if (panel === "note") setRoom((r) => ({ ...r, drawer: false }));
@@ -252,7 +277,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     setOpts({ reduced: reducedMotion(), w: innerWidth, h: innerHeight });
     setHour(localHour());
     setPage("home");
-    setPath("/");
+    setPath(NEW_TAB);
     try {
       setFound(readFound(localStorage.getItem(FOUND_STORE)));
     } catch {
@@ -552,7 +577,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
                     className="room-btn"
                     onClick={() => {
                       setPage("home");
-                      toScreen("/");
+                      toScreen(NEW_TAB);
                     }}
                   >
                     Look at the screen
@@ -591,7 +616,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
           {/* Phones: once the camera is at the screen, the page full screen. */}
           {phone && features.browser && view === "screen" && arrived === "screen" && (
             <div className="room-browser-full" role="dialog" aria-label="The N2S site">
-              <ScreenBrowser start={path} onPath={setPath} onEscape={leave} onStandUp={() => setView("wide")} />
+              <ScreenBrowser start={path} projects={projects} onPath={setPath} onEscape={leave} onStandUp={() => setView("wide")} />
             </div>
           )}
 
