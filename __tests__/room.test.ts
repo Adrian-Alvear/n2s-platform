@@ -242,3 +242,49 @@ describe("/room v5", () => {
     expect(resolveAddress("studio", tabs)).toBe("/studio");
   });
 });
+
+describe("/room v7: the desk", () => {
+  it("lays out a 65 % keyboard: five rows, 16 units each, on its case", async () => {
+    const { keyLayout } = await import("@/app/room/desk-keyboard");
+    const { KEYBOARD } = await import("@/app/room/room-geometry");
+    const keys = keyLayout();
+    expect(new Set(keys.map((k) => k.code)).size).toBe(keys.length);
+    const rows = new Map<number, number>();
+    for (const k of keys) rows.set(k.z, (rows.get(k.z) ?? 0) + k.w);
+    expect([...rows.values()]).toEqual([16, 16, 16, 16, 16]);
+    for (const code of ["Escape", "Enter", "Space", "Backspace", "ArrowLeft", "ArrowRight", "KeyA"])
+      expect(keys.some((k) => k.code === code)).toBe(true);
+    for (const k of keys) expect(Math.abs(k.x - KEYBOARD.x) + (k.w * KEYBOARD.unit) / 2).toBeLessThan(0.169);
+  });
+
+  it("frames the close-up as a monitor on a desk: the screen and the keyboard both in view", async () => {
+    const { closePose } = await import("@/app/room/close-pose");
+    const { KEYBOARD } = await import("@/app/room/room-geometry");
+    for (const aspect of [1.6, 1.78, 390 / 844]) {
+      const pos = new THREE.Vector3();
+      const target = new THREE.Vector3();
+      closePose(aspect, pos, target);
+      const cam = new THREE.PerspectiveCamera(36, aspect, 0.03, 30);
+      cam.position.copy(pos);
+      cam.lookAt(target);
+      cam.updateMatrixWorld();
+      const p = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).project(cam);
+      const c = SCREEN.center;
+      const tl = p(c.x - SCREEN.width / 2, c.y + SCREEN.height / 2, c.z);
+      const br = p(c.x + SCREEN.width / 2, c.y - SCREEN.height / 2, c.z);
+      const width = (br.x - tl.x) / 2;
+      expect(width).toBeGreaterThan(aspect < 1 ? 0.9 : 0.55);
+      expect(width).toBeLessThan(aspect < 1 ? 0.97 : 0.8); // not edge to edge
+      expect(tl.y).toBeLessThan(0.95);
+      expect(p(KEYBOARD.x, KEYBOARD.y, KEYBOARD.z).y).toBeGreaterThan(-1);
+    }
+  });
+
+  it("credits every key sound as CC0", () => {
+    const credits = readFileSync("public/room/CREDITS.md", "utf8");
+    for (const f of ["key-a.mp3", "key-b.mp3", "key-space.mp3", "key-enter.mp3"]) {
+      const row = credits.split("\n").find((l) => l.includes(`\`${f}\``));
+      expect(row).toMatch(/CC0/);
+    }
+  });
+});

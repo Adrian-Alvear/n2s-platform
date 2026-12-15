@@ -31,6 +31,10 @@ type Props = {
   onStandUp: () => void;
   /** The camera has arrived: the miniatures may mount. */
   live: boolean;
+  /** v7 phones: open this page full screen. */
+  onExpand?: () => void;
+  /** v7: the sound switch (its label and what a click does). */
+  sound?: { label: string; toggle: () => void };
   ref?: Ref<BrowserHandle>;
 };
 
@@ -65,7 +69,7 @@ function Letters({ text, mode }: { text: string; mode: "in" | "out" }) {
   );
 }
 
-export function ScreenK15({ projects, start, onEscape, onStandUp, live, ref }: Props) {
+export function ScreenK15({ projects, start, onEscape, onStandUp, live, onExpand, sound, ref }: Props) {
   const [i, setI] = useState(() => Math.max(0, indexOf(projects, start)));
   const [prev, setPrev] = useState(-1);
   const [open, setOpen] = useState<string | null>(null);
@@ -146,9 +150,21 @@ export function ScreenK15({ projects, start, onEscape, onStandUp, live, ref }: P
         ) : (
           <span className="rk-brand">N2S · Work</span>
         )}
-        <button type="button" className="rk-pill" onClick={onStandUp}>
-          Stand up <kbd>Esc</kbd>
-        </button>
+        <span className="rk-tools">
+          {sound && (
+            <button type="button" className="rk-pill rk-quiet" onClick={sound.toggle}>
+              {sound.label}
+            </button>
+          )}
+          {onExpand && (
+            <button type="button" className="rk-pill rk-quiet" onClick={onExpand}>
+              Full screen
+            </button>
+          )}
+          <button type="button" className="rk-pill" onClick={onStandUp}>
+            Stand up <kbd>Esc</kbd>
+          </button>
+        </span>
       </header>
 
       {open ? (
@@ -205,9 +221,14 @@ function CaseFrame({ slug, onEscape }: { slug: string; onEscape: () => void }) {
         w.location.replace("/");
         return;
       }
+      // Keys typed in the case page still press the desk keyboard's caps.
+      const fwd = (e: KeyboardEvent, down: boolean) =>
+        window.dispatchEvent(new CustomEvent("room-key", { detail: { code: e.code, down, repeat: e.repeat } }));
       d.addEventListener("keydown", (e) => {
+        fwd(e, true);
         if (e.key === "Escape") esc.current();
       });
+      d.addEventListener("keyup", (e) => fwd(e, false));
       d.addEventListener(
         "click",
         (e) => {

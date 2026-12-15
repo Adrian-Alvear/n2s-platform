@@ -11,6 +11,7 @@ import { available, DISCOVER, FOUND_STORE, readFound, screenMode, type Act } fro
 import { ScreenBar } from "./screen-bar";
 import { NEW_TAB, ScreenBrowser } from "./screen-browser";
 import { ScreenK15 } from "./screen-k15";
+import { unlockKeySound } from "./key-sound";
 import { loadStudioStatus, type StudioStatus } from "./studio-status";
 import { unlockMatcher } from "./unlock";
 
@@ -163,7 +164,10 @@ function autoTier(): Tier {
  *  screen's size when the camera faces it edge to edge, so the site is set
  *  at full resolution; otherwise the v2 sizes. */
 export const screenWidth = (w: number, h: number, site: boolean) => {
-  if (site) return Math.max(360, Math.round(Math.min(w, h * 1.6)));
+  // v7: the close-up shows the screen at ~70 % of the view, so the page is
+  // laid out at about that many pixels (drawn at ~1:1, crisp). Phones lay it
+  // out at 800 (K15's wide layout, scaled down; Full screen opens it 1:1).
+  if (site) return Math.min(w, h * 1.6) < 760 ? 800 : Math.max(640, Math.round(Math.min(w, h * 1.6) * 0.69));
   return Math.min(w, h * 1.6) < 760 ? 520 : 960;
 };
 const localHour = () => {
@@ -195,6 +199,43 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   // v4: the browser's path, the room's movable things, what has been found.
   const [path, setPath] = useState(NEW_TAB);
   const [screenSeen, setScreenSeen] = useState(false);
+  // v7: sound. Off until the visitor turns it on (a gesture: the browser
+  // only lets audio start from one); the key sound is on with it unless
+  // switched off. Both remembered.
+  const [sound, setSoundState] = useState(false);
+  const [keySound, setKeySoundState] = useState(() => {
+    try {
+      return typeof window === "undefined" || localStorage.getItem("room-v7-keysound") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  // Phones: K15 full screen, for this visit to the screen only.
+  const [visit, setVisit] = useState(0);
+  const [k15Full, setK15Full] = useState(-1);
+  const setSound = (on: boolean) => {
+    setSoundState(on);
+    if (on) unlockKeySound();
+    else {
+      music(false);
+      setRoom((r) => (r.playing ? { ...r, playing: false } : r));
+    }
+  };
+  const setKeySound = (on: boolean) => {
+    setKeySoundState(on);
+    try {
+      localStorage.setItem("room-v7-keysound", on ? "on" : "off");
+    } catch {}
+  };
+  const soundUi = {
+    label: !sound ? "Sound off" : keySound ? "Key sound on" : "Key sound off",
+    toggle: () => {
+      if (!sound) {
+        setSound(true);
+        setKeySound(true);
+      } else setKeySound(!keySound);
+    },
+  };
   const [room, setRoom] = useState<RoomState>({
     blind: false,
     light: false,
@@ -257,6 +298,8 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     else if (a === "switch") setRoom((r) => ({ ...r, light: !r.light }));
     else if (a === "chair") setRoom((r) => ({ ...r, spin: r.spin + 1 }));
     else if (a === "record") {
+      // Putting a record on is asking for sound: it turns sound on.
+      if (!room.playing && !sound) setSound(true);
       music(!room.playing);
       setRoom((r) => ({ ...r, playing: !r.playing }));
     } else if (a === "drawer") {
@@ -504,6 +547,9 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             phone={phone}
             found={found}
             screenSeen={screenSeen}
+            keySound={sound && keySound}
+            soundUi={soundUi}
+            onExpand={() => setK15Full(visit)}
             boardClear={boardClear}
             onAct={act}
             onPath={setPath}
@@ -513,6 +559,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             onArrive={(v) => {
               setArrived(v);
               if (v === "screen") setFocusKey((k) => k + 1);
+              if (v !== "screen") setVisit((n) => n + 1);
             }}
             onPickScreen={() => toScreen()}
             onPickProject={(slug) => {
@@ -572,6 +619,9 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
                       i
                     </button>
                   )}
+                  <button type="button" className="room-btn" aria-pressed={sound} onClick={() => setSound(!sound)}>
+                    {sound ? "Sound on" : "Sound off"}
+                  </button>
                   {features.hints && total > 0 && (
                     <p className="room-found" aria-live="polite" title="Things in the room you have found">
                       Found {foundCount} / {total}
@@ -632,9 +682,9 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
           )}
 
           {/* Phones: once the camera is at the screen, the page full screen. */}
-          {phone && view === "screen" && arrived === "screen" && mode === "k15" && (
+          {phone && view === "screen" && arrived === "screen" && mode === "k15" && k15Full === visit && (
             <div className="room-k15-full" role="dialog" aria-label="N2S work">
-              <ScreenK15 live start={path} projects={projects} onEscape={leave} onStandUp={() => setView("wide")} />
+              <ScreenK15 live start={path} projects={projects} onEscape={leave} onStandUp={() => setView("wide")} sound={soundUi} />
             </div>
           )}
           {phone && view === "screen" && arrived === "screen" && (mode === "still" || mode === "bar") && (

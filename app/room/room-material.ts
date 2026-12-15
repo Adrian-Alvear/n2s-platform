@@ -366,7 +366,14 @@ export function roomMaterial() {
         float on = abs(vId - 33.0) < 0.5 ? uPendOn : abs(vId - 34.0) < 0.5 ? uFloorOn : abs(vId - 35.0) < 0.5 ? uTrackOn : uLampOn;
         if (abs(vId - 36.0) < 0.5) c = mix(c, uLed * 1.35 + 0.08, uLedOn * uLampK);
         if (e > 0.0) c = mix(c, alb, e * mix(0.35, 1.0, uFade));
-        else if (e < 0.0) c = mix(c, alb * 1.6, -e * on * uLampK);
+        else if (e < -1.5) {
+          // v7: the desk lamp's tiered shade, warm white glowing amber from
+          // within: brightest where it faces the eye, deeper at the rims.
+          vec3 vv = normalize(cameraPosition - vPos);
+          float face = max(dot(normalize(vNor), vv), 0.0);
+          vec3 glowC = alb * mix(vec3(1.25, 0.42, 0.09), vec3(1.45, 0.84, 0.36), face * face) * (0.5 + 0.45 * face);
+          c = mix(c, glowC, on * uLampK);
+        } else if (e < 0.0) c = mix(c, alb * 1.6, -e * on * uLampK);
         if (abs(vId - 9.0) < 0.5) {
           c = uPane * mix(0.25, 1.0, uFade);
           if (uCity > 0.0) c = mix(c, c * 0.55 + city(vec2(vPos.z + 1.5, vPos.y)), uCity);

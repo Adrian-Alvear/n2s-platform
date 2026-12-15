@@ -32,18 +32,25 @@ export const BACK = -2.1;
 export const LEFT = -2.3;
 const DESK_TOP = 0.75;
 const DESK_Z = -1.72;
+/** v7: the desk keyboard (a 65 % board, 16 units wide): its centre on the
+ *  desk, the top of its plate (where the caps stand), one key unit. */
+export const KEYBOARD = { x: 0.05, z: -1.66, y: DESK_TOP + 0.016, unit: 0.0195 } as const;
 const SHELF_LOW = 1.25;
 const SHELF_HIGH = 1.65;
 const SHELF_Z = BACK + 0.12;
 
 /** The monitor's screen: centre, size (world units) and facing (+z). */
 export const SCREEN = {
-  center: new THREE.Vector3(0.05, 1.13, -1.795),
+  // v7: 5 cm lower, so from the chair the keyboard shows below it.
+  center: new THREE.Vector3(0.05, 1.08, -1.795),
   width: 0.64,
   height: 0.4,
 } as const;
 
-export const LAMP_BULB = new THREE.Vector3(-0.5, 1.1, -1.66);
+/** v7: the desk lamp is a stack of three ribbed, puffy tiers on a small
+ *  round base; the bulb is in the middle tier. */
+export const DESK_LAMP = { x: -0.56, z: -1.72, base: 0.75 } as const;
+export const LAMP_BULB = new THREE.Vector3(DESK_LAMP.x, 0.93, DESK_LAMP.z);
 /** The window, in the left wall: centre (z, y) and size (along z, y). */
 export const WINDOW = { z: -1.0, y: 1.6, w: 0.95, h: 1.15 } as const;
 /** Sunlight through the window, travelling into the room. */
@@ -304,7 +311,10 @@ function roomParts(look: Look, potX: number, table: boolean): Part[] {
     p.push(box(0.045, DESK_TOP - 0.045, 0.045, [x, (DESK_TOP - 0.045) / 2, z], C.deskLeg));
   }
   p.push(box(1.56, 0.32, 0.02, [0, DESK_TOP - 0.22, DESK_Z - 0.3], C.deskLeg));
-  p.push(box(0.42, 0.018, 0.13, [0.05, DESK_TOP + 0.009, DESK_Z + 0.2], C.bezel));
+  // v7: the keyboard's thin aluminium case and its dark plate (the caps are
+  // instanced, desk-keyboard.tsx).
+  p.push(box(0.338, 0.013, 0.114, [KEYBOARD.x, DESK_TOP + 0.0065, KEYBOARD.z], "#a3a6ab", { seg: [4, 1, 2] }));
+  p.push(box(0.324, 0.003, 0.1, [KEYBOARD.x, DESK_TOP + 0.0145, KEYBOARD.z], "#151517"));
 
   // Shelf on the back wall, left of the desk (the books are their own meshes).
   const sx = -1.45;
@@ -467,20 +477,39 @@ function whiteboardParts(look: Look): Part[] {
   ];
 }
 
-function lampParts(look: Look): Part[] {
-  const C = palette(look);
+/** v7: the desk lamp, after Adrian's reference — three stacked, rounded,
+ *  puffy tiers (like stacked pillows), finely pleated, in a translucent
+ *  warm white that glows amber from within, on a small light-grey base.
+ *  emit -2 marks the shade for the shader's amber glow (on with the lamp). */
+function lampParts(): Part[] {
   const id = ID.lamp;
-  const base = new THREE.Vector3(-0.66, DESK_TOP + 0.02, DESK_Z - 0.06);
-  const elbow = new THREE.Vector3(-0.76, DESK_TOP + 0.4, DESK_Z - 0.04);
-  const head = new THREE.Vector3(LAMP_BULB.x - 0.03, LAMP_BULB.y + 0.12, LAMP_BULB.z);
-  return [
-    cyl(0.07, 0.08, 0.025, [-0.62, DESK_TOP + 0.012, DESK_Z - 0.05], C.lamp, { seg: 14, id }),
-    rod(base, elbow, 0.022, C.lamp, id),
-    rod(elbow, head, 0.022, C.lamp, id),
-    cyl(0.035, 0.11, 0.13, [LAMP_BULB.x, LAMP_BULB.y + 0.06, LAMP_BULB.z], C.lamp, { seg: 14, rot: [0, 0, 0.2], id }),
-    // The bulb: emissive while the lamp is on (negative = follows the lamp).
-    cyl(0.035, 0.035, 0.03, [LAMP_BULB.x, LAMP_BULB.y, LAMP_BULB.z], C.bulb, { seg: 10, emit: -1, id }),
+  const { x, z, base } = DESK_LAMP;
+  const p: Part[] = [
+    cyl(0.05, 0.056, 0.016, [x, base + 0.008, z], "#c9c9c6", { seg: 24, id }),
+    cyl(0.028, 0.04, 0.008, [x, base + 0.02, z], "#d6d6d3", { seg: 20, id }),
+    cyl(0.007, 0.007, 0.05, [x, base + 0.045, z], "#b9b9b6", { seg: 8, id }),
   ];
+  // Bottom to top: radius, squash, height of the centre.
+  const tiers: [number, number, number, string][] = [
+    [0.1, 0.5, base + 0.105, "#f1e6d6"],
+    [0.092, 0.52, base + 0.18, "#f4eadb"],
+    [0.078, 0.56, base + 0.25, "#f6eee2"],
+  ];
+  for (const [r, sq, y, color] of tiers) {
+    const g = new THREE.SphereGeometry(r, 64, 12);
+    const pos = g.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const pz = pos.getZ(i);
+      // Fine vertical pleats: the radius ripples round the tier.
+      const k = 1 + 0.022 * Math.cos(Math.atan2(pz, px) * 32);
+      pos.setXYZ(i, px * k, pos.getY(i) * sq, pz * k);
+    }
+    g.computeVertexNormals();
+    g.translate(x, y, z);
+    p.push({ g, color, emit: -2, id });
+  }
+  return p;
 }
 
 /** The chair, turned toward the desk: seat, back, post and a star base.
@@ -860,9 +889,9 @@ const ob = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: numb
 const OCCLUDERS: Occluder[] = [
   // On the desk: monitor foot and panel, keyboard, lamp base, notepad, phone, tablet.
   ob(-0.07, DESK_TOP, -1.915, 0.17, DESK_TOP + 0.015, -1.755, 0.55),
-  ob(-0.29, 0.92, -1.82, 0.39, 1.35, -1.79, 0.35),
-  ob(-0.16, DESK_TOP, -1.585, 0.26, DESK_TOP + 0.018, -1.455, 0.45),
-  ob(-0.7, DESK_TOP, -1.85, -0.54, DESK_TOP + 0.025, -1.69, 0.5),
+  ob(-0.29, 0.87, -1.82, 0.39, 1.3, -1.79, 0.35),
+  ob(KEYBOARD.x - 0.169, DESK_TOP, KEYBOARD.z - 0.057, KEYBOARD.x + 0.169, DESK_TOP + 0.016, KEYBOARD.z + 0.057, 0.45),
+  ob(DESK_LAMP.x - 0.056, DESK_TOP, DESK_LAMP.z - 0.056, DESK_LAMP.x + 0.056, DESK_TOP + 0.03, DESK_LAMP.z + 0.056, 0.5),
   ob(0.42, DESK_TOP, -1.72, 0.58, DESK_TOP + 0.012, -1.48, 0.35),
   ob(0.65, DESK_TOP, -1.55, 0.75, DESK_TOP + 0.008, -1.39, 0.3),
   ob(-0.8, DESK_TOP, -1.52, -0.6, DESK_TOP + 0.008, -1.38, 0.3),
@@ -897,11 +926,12 @@ export type Channels = { sky: number; ao: number; lamp: number; win: number; glo
 export function channels(p: THREE.Vector3, n: THREE.Vector3, look: Look = V2): Channels {
   const sky = look.premium ? 0.62 + 0.38 * n.y : 0.5 + 0.5 * n.y;
 
-  // Desk lamp: a downward cone, a tight pool on the desk.
+  // Desk lamp (v7, the tiered globe): light all round, strongest below —
+  // a soft warm pool on the desk and a glow up the wall behind it.
   const toLamp = tmp.d.copy(LAMP_BULB).sub(p);
   const dl = toLamp.length();
   toLamp.divideScalar(dl || 1);
-  const cone = THREE.MathUtils.smoothstep(toLamp.y, look.premium ? 0.0 : 0.1, 0.75); // below the bulb
+  const cone = 0.45 + 0.55 * THREE.MathUtils.smoothstep(toLamp.y, -0.3, 0.6);
   const facing = Math.max(0, n.dot(toLamp));
   // A tight pool under the shade, plus a soft spill that warms the walls.
   // v3: a wider, softer pool and a warmer spill.
@@ -1026,7 +1056,7 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
     platter: bakeAt(platterParts(look), look, RECORD_AT),
     whiteboard: bakeParts(whiteboardParts(look), look),
     monitor: bakeParts(monitorParts(look), look),
-    lamp: bakeParts(lampParts(look), look),
+    lamp: bakeParts(lampParts(), look),
     poster: bakeParts(posterParts(look), look),
     notepad: bakeParts(notepadParts(look), look),
     books: books.map((b) => ({ geometry: bakeParts([b.part], look), spine: b.spine })),

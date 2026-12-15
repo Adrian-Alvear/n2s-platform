@@ -32,6 +32,7 @@ import {
   FLOOR_LAMP_BULB,
   TRACK_SPOTS,
   LED,
+  KEYBOARD,
 } from "./room-geometry";
 import {
   applyLighting,
@@ -50,6 +51,8 @@ import {
 import { ScreenBar } from "./screen-bar";
 import { NEW_TAB, ScreenBrowser, type BrowserHandle } from "./screen-browser";
 import { ScreenK15 } from "./screen-k15";
+import { DeskKeyboard, keycapMaterial } from "./desk-keyboard";
+import { closePose, FOV } from "./close-pose";
 import { ScreenSite, type ScreenPage } from "./screen-site";
 import { slotStates, type StudioStatus } from "./studio-status";
 import "./signature.css";
@@ -71,7 +74,6 @@ import "./signature.css";
 export type View = "wide" | "screen" | "tour" | "board";
 
 /** v5 frames a little wider and higher, for the ceiling and its lights. */
-const FOV = 36;
 const WIDE = {
   pos: new THREE.Vector3(2.55, 1.85, 2.15),
   target: new THREE.Vector3(-0.6, 1.05, -1.6),
@@ -87,8 +89,9 @@ function widePose(aspect: number, pos: THREE.Vector3, target: THREE.Vector3) {
   pos.copy(WIDE.pos).sub(WIDE.target).multiplyScalar(back).add(WIDE.target);
 }
 
-/** Face the screen. `full`: the glass fills the view, edge to edge. */
+/** Face the screen. `full`: the close-up at the desk (closePose). */
 function screenPose(aspect: number, pos: THREE.Vector3, target: THREE.Vector3, full: boolean) {
+  if (full) return closePose(aspect, pos, target);
   const t = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   const m = full ? 1.0 : 1.18;
   const dist = Math.max((SCREEN.height * m) / 2 / t, (SCREEN.width * (full ? 1.0 : 1.08)) / 2 / (t * aspect));
@@ -236,6 +239,12 @@ type Props = {
   phone: boolean;
   found: Set<Act>;
   screenSeen: boolean;
+  /** v7: the desk keyboard plays its sound (sound on, key sound on). */
+  keySound: boolean;
+  /** v7: the screen's sound switch (state and toggle). */
+  soundUi?: { label: string; toggle: () => void };
+  /** v7 phones: open K15 full screen from the monitor. */
+  onExpand?: () => void;
   onAct: (a: Act) => void;
   onPath: (p: string) => void;
   onEscape: () => void;
@@ -267,7 +276,7 @@ function Room(props: Props) {
     () => {
       const room = roomMaterial();
       setPracticalRig(room, { pendants: PENDANTS, floor: FLOOR_LAMP_BULB, track: TRACK_SPOTS });
-      return { room, halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial(), side: haloMaterial(), pend: haloMaterial(), floor: haloMaterial(), track: haloMaterial() };
+      return { room, keys: keycapMaterial(), halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial(), side: haloMaterial(), pend: haloMaterial(), floor: haloMaterial(), track: haloMaterial() };
     },
     [],
   );
@@ -370,6 +379,7 @@ function Room(props: Props) {
   // Lighting: the hour (or the fixed evening), the lamp, the mood, the egg.
   const palette = useMemo(() => clonePalette(PALETTES.night), []);
   const boardLight = useMemo(() => channels(SPOTS.whiteboard, new THREE.Vector3(0, 0, 1), look), [look]);
+  const keyLight = useMemo(() => channels(new THREE.Vector3(KEYBOARD.x, KEYBOARD.y + 0.01, KEYBOARD.z), new THREE.Vector3(0, 1, 0), look), [look]);
   const tint = useMemo(() => new THREE.Color(), []);
   const retint = useMemo(
     () => () => {
@@ -388,9 +398,13 @@ function Room(props: Props) {
       setUniform(mats.floor, "uOpacity", (r.floorLamp ? 0.5 : 0) * lampK);
       setUniform(mats.track, "uOpacity", (r.track ? 0.7 : 0) * lampK);
       words.board.color.copy(lightOf(mats.room, boardLight, tint)).multiplyScalar(1.1);
+      // v7: the keycaps sit in the room's light at the keyboard, plus the
+      // screen's spill (the monitor glow colour, stronger in the dark).
+      lightOf(mats.room, keyLight, mats.keys.uniforms.uLight!.value as THREE.Color).multiplyScalar(1.15);
+      (mats.keys.uniforms.uSpill!.value as THREE.Color).copy(mats.room.uniforms.uGlow!.value as THREE.Color).multiplyScalar(0.5 * fade);
       words.tablet.color.setScalar(0.55 + 0.35 * fade);
     },
-    [mats, features.mood, lampOn, words, boardLight, tint, props.room],
+    [mats, features.mood, lampOn, words, boardLight, keyLight, tint, props.room],
   );
   useEffect(() => {
     if (features.daynight) paletteAt(hour, palette);
@@ -858,7 +872,7 @@ function Room(props: Props) {
   // mounts only while the camera is at the screen, its miniatures only once
   // it has arrived.
   const mountBrowser = (mode === "still" || mode === "bar") && !props.phone && props.screenSeen;
-  const mountK15 = mode === "k15" && !props.phone && live;
+  const mountK15 = mode === "k15" && live;
   const screenH = Math.round(screenPx / (SCREEN.width / SCREEN.height));
   const legacy = page !== "home" && page !== "about" && page !== "contact" ? projects.find((p) => p.slug === page) : undefined;
   const axa = geo.things.find((t) => t.slug === "axa");
@@ -1031,17 +1045,17 @@ function Room(props: Props) {
         </group>
       ))}
 
-      {/* Mood: the lamp's fake glow — a halo at the bulb, a cone of light,
-          a soft pool on the desk. Additive, depth-tested, no post. */}
-      <mesh ref={halo} position={LAMP_BULB} material={mats.halo}>
-        <planeGeometry args={[0.55, 0.55]} />
+      {/* Mood: the lamp's fake glow — a halo round the tiered shade and a
+          soft pool on the desk (v7: the globe has no downward cone).
+          Additive, depth-tested, no post. */}
+      <mesh ref={halo} position={LAMP_BULB} material={mats.halo} raycast={() => null}>
+        <planeGeometry args={[0.7, 0.7]} />
       </mesh>
-      <mesh position={[LAMP_BULB.x, (LAMP_BULB.y + 0.755) / 2, LAMP_BULB.z]} material={mats.cone}>
-        <cylinderGeometry args={[0.04, 0.34, LAMP_BULB.y - 0.755, 24, 1, true]} />
+      <mesh position={[LAMP_BULB.x, 0.754, LAMP_BULB.z + 0.04]} rotation={[-Math.PI / 2, 0, 0]} material={mats.halo} raycast={() => null}>
+        <planeGeometry args={[0.8, 0.8]} />
       </mesh>
-      <mesh position={[LAMP_BULB.x, 0.754, LAMP_BULB.z + 0.02]} rotation={[-Math.PI / 2, 0, 0]} material={mats.halo}>
-        <planeGeometry args={[0.9, 0.9]} />
-      </mesh>
+
+      <DeskKeyboard material={mats.keys} active={view === "screen"} sound={props.keySound} reduced={reduced} />
 
       {/* Live studio: one worker per slot, scaled to 0 when unused (so all
           stay "visible" to the warm-up compile). With project objects on,
@@ -1089,6 +1103,8 @@ function Room(props: Props) {
               start={props.path}
               projects={projects}
               live={props.arrived === "screen"}
+              onExpand={props.phone ? props.onExpand : undefined}
+              sound={props.soundUi}
               onEscape={props.onEscape}
               onStandUp={props.onStandUp}
             />
