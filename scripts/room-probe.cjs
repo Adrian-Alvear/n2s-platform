@@ -8,6 +8,7 @@
  * scroll tour, driven by 30 wheel steps.
  *
  * Usage: PLAYWRIGHT_CORE=…/playwright-core node scripts/room-probe.cjs <base-url> <out.json> [runs]
+ * PROBE_FEATURES (JSON) sets Dev-panel switches first, for an A/B.
  * Run against a production build (next start), never next dev.
  */
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || "playwright-core");
@@ -90,6 +91,9 @@ async function measure(browser, name) {
   const ctx = await browser.newContext({ ...prof, colorScheme: "dark" });
   const page = await ctx.newPage();
   await page.addInitScript(INIT);
+  // Optional: Dev-panel switches for an A/B, e.g. PROBE_FEATURES='{"plants":false}'.
+  if (process.env.PROBE_FEATURES)
+    await page.addInitScript((f) => localStorage.setItem("room-v2-features", f), process.env.PROBE_FEATURES);
   const cdp = await ctx.newCDPSession(page);
   if (prof.cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: prof.cpu });
   await page.goto(`${BASE}/room`, { waitUntil: "networkidle" });

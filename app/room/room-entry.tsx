@@ -12,7 +12,9 @@ import { ScreenBar } from "./screen-bar";
 import { NEW_TAB, ScreenBrowser } from "./screen-browser";
 import { ScreenK15 } from "./screen-k15";
 import { HoverLabel, type HoverTip } from "./hover-tip";
-import { FLOOR_LAMP_KINDS, type FloorLampKind } from "./room-geometry";
+import { FLOOR_LAMP_KINDS, type FloorLampKind } from "./room-options";
+import { LightsPanel } from "./lights-panel";
+import { DEFAULT_LIGHTS, LIGHT_KEYS, LIGHTS_STORE, readLights, type LightKey, type Tones } from "./light-tones";
 import { unlockKeySound } from "./key-sound";
 import { loadStudioStatus, type StudioStatus } from "./studio-status";
 import { unlockMatcher } from "./unlock";
@@ -76,6 +78,10 @@ export type Features = {
   draw: boolean;
   hints: boolean;
   warm: boolean;
+  /** v9: the oak slat wall, the plants, the oak plank floor. */
+  slats: boolean;
+  plants: boolean;
+  planks: boolean;
 };
 export type AboutInfo = {
   name: string;
@@ -103,6 +109,9 @@ const FEATURES: [keyof Features, string][] = [
   ["draw", "Draw on the board"],
   ["hints", "Hints + found counter"],
   ["warm", "Warm practical lights"],
+  ["slats", "Oak slat wall"],
+  ["plants", "Plants"],
+  ["planks", "Oak plank floor"],
   ["board", "Whiteboard"],
   ["egg", "Hidden unlock"],
   ["premium", "Premium look"],
@@ -143,6 +152,9 @@ const ALL_ON: Features = {
   draw: true,
   hints: true,
   warm: true,
+  slats: true,
+  plants: true,
+  planks: true,
 };
 const STORE = "room-v2-features";
 const TIER_STORE = "room-v3-tier";
@@ -210,6 +222,10 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
       localStorage.setItem("room-v8-floorlamp", k);
     } catch {}
   };
+  // v9: the visitor's light tones (the Lights panel), remembered locally.
+  const [tones, setTones] = useState<Tones>(DEFAULT_LIGHTS.tones);
+  const [lightsOpen, setLightsOpen] = useState(false);
+  const lightsBtn = useRef<HTMLButtonElement>(null);
   const [tourEnd, setTourEnd] = useState(false);
   const [info, setInfo] = useState(false);
   const [studio, setStudio] = useState<StudioStatus | null>(null);
@@ -329,6 +345,19 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     else if (a === "track") setRoom((r) => ({ ...r, track: !r.track }));
     else if (a === "led") setRoom((r) => ({ ...r, led: !r.led }));
   };
+  /** v9: a light on or off from the Lights panel (not a find: no clicking
+   *  the thing itself). */
+  const toggleLight = (k: LightKey) => {
+    if (k === "desk") setLampOn((v) => !v);
+    else if (k === "pend") setRoom((r) => ({ ...r, pendants: !r.pendants }));
+    else if (k === "floor") setRoom((r) => ({ ...r, floorLamp: !r.floorLamp }));
+    else if (k === "track") setRoom((r) => ({ ...r, track: !r.track }));
+    else setRoom((r) => ({ ...r, led: !r.led }));
+  };
+  const closeLights = () => {
+    setLightsOpen(false);
+    lightsBtn.current?.focus({ preventScroll: true });
+  };
   const closePanel = () => {
     if (panel === "note") setRoom((r) => ({ ...r, drawer: false }));
     setPanel(null);
@@ -356,9 +385,14 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     setPath(NEW_TAB);
     try {
       setFound(readFound(localStorage.getItem(FOUND_STORE)));
+      const l = readLights(localStorage.getItem(LIGHTS_STORE));
+      setTones(l.tones);
+      setLampOn(l.on.desk);
+      setRoom((r) => ({ ...r, pendants: l.on.pend, floorLamp: l.on.floor, track: l.on.track, led: l.on.led }));
     } catch {
       /* private mode */
     }
+    setLightsOpen(false);
     setStage("loading");
     loadStudioStatus().then(setStudio, () => setStudio(null));
   };
@@ -382,6 +416,17 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     setTierPick(t);
     setTier(t === "auto" ? autoTier() : t);
   };
+
+  // v9: remember the lights (tones and on/off), however they changed.
+  useEffect(() => {
+    if (stage !== "ready") return;
+    try {
+      const on = { desk: lampOn, pend: room.pendants, floor: room.floorLamp, track: room.track, led: room.led };
+      localStorage.setItem(LIGHTS_STORE, JSON.stringify({ tones, on }));
+    } catch {
+      /* private mode */
+    }
+  }, [stage, tones, lampOn, room.pendants, room.floorLamp, room.track, room.led]);
 
   // Live time: follow the clock, once a minute.
   useEffect(() => {
@@ -408,13 +453,16 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   // Esc: a panel or the info closes first; then the screen or the tour back
   // to the wide view; from the wide view, out of the room.
   const leave = useCallback(() => {
-    if (panel) {
+    if (lightsOpen) {
+      setLightsOpen(false);
+      lightsBtn.current?.focus({ preventScroll: true });
+    } else if (panel) {
       if (panel === "note") setRoom((r) => ({ ...r, drawer: false }));
       setPanel(null);
     } else if (info) setInfo(false);
     else if (view !== "wide") setView("wide");
     else setStage("idle");
-  }, [panel, info, view]);
+  }, [panel, info, view, lightsOpen]);
 
   const order = useMemo(() => pageOrder(projects), [projects]);
   const unlock = useMemo(() => unlockMatcher(), []);
@@ -555,6 +603,8 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             screenSeen={screenSeen}
             keySound={sound && keySound}
             floorKind={floorKind}
+            decor={{ slats: features.slats, plants: features.plants, planks: features.planks }}
+            tones={tones}
             soundUi={soundUi}
             onExpand={() => setK15Full(visit)}
             boardClear={boardClear}
@@ -627,6 +677,16 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
                   <button type="button" className="room-btn" aria-pressed={sound} onClick={() => setSound(!sound)}>
                     {sound ? "Sound on" : "Sound off"}
                   </button>
+                  <button
+                    ref={lightsBtn}
+                    type="button"
+                    className="room-btn room-lights-btn"
+                    aria-expanded={lightsOpen}
+                    aria-controls={lightsOpen ? "room-lights" : undefined}
+                    onClick={() => (lightsOpen ? closeLights() : setLightsOpen(true))}
+                  >
+                    Lights
+                  </button>
                   {features.hints && total > 0 && (
                     <p className="room-found" aria-live="polite" title="Things in the room you have found">
                       Found {foundCount} / {total}
@@ -682,7 +742,18 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             )}
           </div>
 
-          {features.hints && stage === "ready" && view === "wide" && foundCount === 0 && !panel && (
+          {lightsOpen && view === "wide" && !panel && (
+            <LightsPanel
+              keys={features.warm ? LIGHT_KEYS : (["desk"] as const)}
+              tones={tones}
+              on={{ desk: lampOn, pend: room.pendants, floor: room.floorLamp, track: room.track, led: room.led }}
+              onTones={setTones}
+              onToggle={toggleLight}
+              onClose={closeLights}
+            />
+          )}
+
+          {features.hints && stage === "ready" && view === "wide" && foundCount === 0 && !panel && !lightsOpen && (
             <p className="room-hint">The things in this room respond to a click.</p>
           )}
 

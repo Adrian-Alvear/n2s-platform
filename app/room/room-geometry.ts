@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { FLOOR_LAMP_KINDS, NO_DECOR, type Decor, type FloorLampKind } from "./room-options";
+
+export { FLOOR_LAMP_KINDS, NO_DECOR, type Decor, type FloorLampKind };
 
 /**
  * The studio corner, built from primitives and lit once, on the CPU.
@@ -14,7 +17,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
  *                           glow, emissive (>0 constant, <0 follows the lamp)
  *   aId                     which object a vertex belongs to (hover, pane)
  *   aTex                    surface detail: 0 none, else material * 3 + axis
- *                           (1 wood, 2 plaster, 3 floor; axis of the face
+ *                           (1 wood, 2 plaster, 3 floor, 4 oak slat, 5 oak
+ *                           plank (v9); axis of the face
  *                           normal, 0 x, 1 y, 2 z), sampled in world space
  *
  * room-material.ts mixes them with uniforms: the time of day sets the sky
@@ -102,8 +106,6 @@ export const FLOOR_LAMP_BULB = new THREE.Vector3(FLOOR_LAMP.x, FLOOR_LAMP.shade 
  *  panel choice): the v6 mushroom, a "globe pole" (a floor-to-ceiling
  *  tension pole holding an opal globe in a brass ring) and an "arc" (a
  *  chrome arc from a heavy base, over to a glowing orange dome). */
-export type FloorLampKind = "mushroom" | "globe" | "arc";
-export const FLOOR_LAMP_KINDS: FloorLampKind[] = ["arc", "globe", "mushroom"];
 /** The globe hangs off the pole into the room, a little away from the
  *  window: from the wide view it stands clear of the frame and in shot. */
 export const GLOBE = { x: FLOOR_LAMP.x + 0.15, y: 1.22, z: FLOOR_LAMP.z + 0.05, r: 0.15 } as const;
@@ -237,7 +239,10 @@ const C5: Palette = {
 };
 const palette = (look: Look) => (look.warm ? C5 : look.premium ? C3 : C2);
 
-type Part = { g: THREE.BufferGeometry; color: string; emit?: number; id?: number; tex?: number };
+/** `face`: bake the light once per face, at its centre (v9: leaves and
+ *  stems, too small for the light to change across them; a third of the
+ *  work at load). */
+type Part = { g: THREE.BufferGeometry; color: string; emit?: number; id?: number; tex?: number; face?: boolean };
 
 function place(g: THREE.BufferGeometry, [x, y, z]: [number, number, number], rot?: [number, number, number]) {
   if (rot) {
@@ -286,13 +291,270 @@ function rod(a: THREE.Vector3, b: THREE.Vector3, t: number, color: string, id?: 
 const WOOD = 1;
 const PLASTER = 2;
 const FLOOR = 3;
+/** v9: oak slats and oak planks (patterned in the shader, room-material.ts). */
+const SLAT = 4;
+const PLANK = 5;
 
-function roomParts(look: Look, potX: number, table: boolean): Part[] {
+
+/** v9: the oak slat wall on the window wall. Slat i spans z from
+ *  z0 + i * pitch to that plus width; the shader shades each one. */
+export const SLATS = { z0: BACK + 0.008, z1: 0.65, pitch: 0.068, width: 0.044, depth: 0.026 } as const;
+const OAK = "#9c7550";
+const OAK_TRIM = "#7f5d3d";
+const SLAT_GAP = "#1a1511";
+/** The window casing's outer edge: slats stop there. */
+const CASING = 0.05;
+
+function slatParts(): Part[] {
+  const { z: wz, y: wy, w: ww, h: wh } = WINDOW;
+  const f = 0.05;
+  const z0 = wz - ww / 2 - f - CASING;
+  const z1 = wz + ww / 2 + f + CASING;
+  const y0 = wy - wh / 2 - f - CASING;
+  const y1 = wy + wh / 2 + f + CASING;
+  const x = LEFT + 0.004 + SLATS.depth / 2;
+  const p: Part[] = [];
+  // The slats, cut by the window casing.
+  const slat = (zc: number, yA: number, yB: number) =>
+    p.push(box(SLATS.depth, yB - yA, SLATS.width, [x, (yA + yB) / 2, zc], OAK, { seg: [1, Math.max(2, Math.round((yB - yA) / 0.3)), 1], tex: SLAT }));
+  for (let za = SLATS.z0; za + SLATS.width <= SLATS.z1; za += SLATS.pitch) {
+    const zc = za + SLATS.width / 2;
+    if (za + SLATS.width > z0 && za < z1) {
+      slat(zc, 0, y0);
+      slat(zc, y1, CEILING);
+    } else slat(zc, 0, CEILING);
+  }
+  // The dark gaps: a backing just off the wall, around the opening (after
+  // the slats, so the depth test skips what they cover).
+  const back = (zA: number, zB: number, yA: number, yB: number) =>
+    p.push({
+      g: place(new THREE.PlaneGeometry(zB - zA, yB - yA, Math.max(1, Math.round((zB - zA) / 0.25)), Math.max(1, Math.round((yB - yA) / 0.25))), [LEFT + 0.003, (yA + yB) / 2, (zA + zB) / 2], [0, Math.PI / 2, 0]),
+      color: SLAT_GAP,
+    });
+  back(BACK, z0, 0, CEILING);
+  back(z1, SLATS.z1, 0, CEILING);
+  back(z0, z1, 0, y0);
+  back(z0, z1, y1, CEILING);
+  // The casing: a flat oak frame round the opening, proud of the slats.
+  const d = SLATS.depth + 0.012;
+  const cx = LEFT + 0.004 + d / 2;
+  p.push(box(d, CASING, z1 - z0, [cx, y1 - CASING / 2, (z0 + z1) / 2], OAK_TRIM, { tex: WOOD }));
+  p.push(box(d, CASING, z1 - z0, [cx, y0 + CASING / 2, (z0 + z1) / 2], OAK_TRIM, { tex: WOOD }));
+  p.push(box(d, y1 - y0 - 2 * CASING, CASING, [cx, wy, z0 + CASING / 2], OAK_TRIM, { tex: WOOD }));
+  p.push(box(d, y1 - y0 - 2 * CASING, CASING, [cx, wy, z1 - CASING / 2], OAK_TRIM, { tex: WOOD }));
+  return p;
+}
+
+// --- v9: plants -------------------------------------------------------------
+/** A small seeded random, so the plants grow the same every visit. */
+function seeded(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const UP = new THREE.Vector3(0, 1, 0);
+/** A small flat leaf: a two-sided diamond (4 triangles), for leaves too
+ *  small to show a fold. */
+function smallLeaf(base: THREE.Vector3, dir: THREE.Vector3, len: number, wid: number, roll: number) {
+  const y = dir.clone().normalize();
+  const x = new THREE.Vector3().crossVectors(y, UP);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  x.normalize().applyAxisAngle(y, roll);
+  const at = (u: number, t: number) => base.clone().addScaledVector(x, u * wid).addScaledVector(y, t * len);
+  const pts = [at(0, 0), at(-1, 0.4), at(1, 0.4), at(0, 1)];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pts.flatMap((v) => [v.x, v.y, v.z]), 3));
+  g.setIndex([0, 2, 1, 1, 2, 3, 0, 1, 2, 1, 3, 2]);
+  return g;
+}
+/** A leaf: a two-sided strip along `dir` from `base`, widest a third of the
+ *  way up, folded along its midrib (`fold`) and drooping at the tip. */
+function leaf(base: THREE.Vector3, dir: THREE.Vector3, len: number, wid: number, o: { fold?: number; droop?: number; roll?: number; seg?: number; heart?: boolean } = {}) {
+  const y = dir.clone().normalize();
+  const x = new THREE.Vector3().crossVectors(y, UP);
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  x.normalize();
+  const z = new THREE.Vector3().crossVectors(x, y).normalize();
+  if (o.roll) {
+    x.applyAxisAngle(y, o.roll);
+    z.applyAxisAngle(y, o.roll);
+  }
+  const n = o.seg ?? 4;
+  const fold = o.fold ?? 0.3;
+  const droop = o.droop ?? 0;
+  const pos: number[] = [];
+  const at = (u: number, t: number) => {
+    const shape = o.heart ? Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.6 * (1 - 0.35 * t) : Math.sin(Math.PI * t) ** 0.8;
+    const w = wid * Math.max(0.03, shape);
+    const q = base
+      .clone()
+      .addScaledVector(x, u * w)
+      .addScaledVector(y, t * len)
+      .addScaledVector(z, fold * Math.abs(u) * w - droop * t * t * len);
+    pos.push(q.x, q.y, q.z);
+  };
+  // Columns: left edge, midrib, right edge; rows along the leaf.
+  for (let i = 0; i <= n; i++) for (const u of [-1, 0, 1]) at(u, i / n);
+  const idx: number[] = [];
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 2; c++) {
+      const a = i * 3 + c;
+      const b = a + 1;
+      const d = a + 3;
+      const e = a + 4;
+      idx.push(a, b, e, a, e, d); // the top
+      idx.push(a, e, b, a, d, e); // the underside
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
+/** Many small leaves as a few parts: merged by colour, before the bake
+ *  (each part costs a little on its own; hundreds of them add up). */
+function byColor(parts: Part[]): Part[] {
+  const groups = new Map<string, THREE.BufferGeometry[]>();
+  for (const p of parts) groups.set(p.color, [...(groups.get(p.color) ?? []), p.g]);
+  return [...groups].map(([color, gs]) => {
+    const g = mergeGeometries(gs)!;
+    gs.forEach((x) => x.dispose());
+    return { g, color, face: true };
+  });
+}
+const tube = (pts: THREE.Vector3[], r: number, color: string, seg = 6, radial = 5): Part => ({
+  g: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), seg, r, radial, false),
+  color,
+  face: true,
+});
+
+/** An olive tree in a terracotta pot: a short gnarled trunk that forks
+ *  into a few branches, and a loose, silvery canopy of narrow leaves. */
+export const OLIVE = { x: -1.9, z: -0.74, pot: 0.3 } as const;
+function oliveParts(): Part[] {
+  const rnd = seeded(7);
+  const { x, z, pot } = OLIVE;
+  const p: Part[] = [
+    cyl(0.15, 0.112, pot, [x, pot / 2, z], "#8f5c45", { seg: 18 }),
+    cyl(0.158, 0.158, 0.035, [x, pot - 0.0175, z], "#9b664d", { seg: 18 }),
+    cyl(0.14, 0.14, 0.006, [x, pot + 0.002, z], "#2a2019", { seg: 16 }),
+  ];
+  const bark = "#5e5046";
+  const fork = new THREE.Vector3(x + 0.015, 0.62, z);
+  p.push(tube([new THREE.Vector3(x, pot, z), new THREE.Vector3(x + 0.03, 0.42, z - 0.02), new THREE.Vector3(x - 0.01, 0.53, z + 0.015), fork], 0.022, bark, 10));
+  // Branches out to the canopy's clusters.
+  const clusters = [
+    new THREE.Vector3(x + 0.07, 1.12, z - 0.1),
+    new THREE.Vector3(x - 0.04, 1.02, z + 0.14),
+    new THREE.Vector3(x + 0.13, 0.96, z + 0.06),
+    new THREE.Vector3(x - 0.01, 1.18, z + 0.03),
+    new THREE.Vector3(x + 0.03, 0.9, z - 0.18),
+    new THREE.Vector3(x + 0.1, 1.06, z + 0.17),
+  ];
+  const leaves = ["#4c6a42", "#5f7d50", "#3e5a37", "#74906a"];
+  const foliage: Part[] = [];
+  for (const c of clusters) {
+    const mid = fork.clone().lerp(c, 0.45).add(new THREE.Vector3((rnd() - 0.5) * 0.04, 0.02, (rnd() - 0.5) * 0.04));
+    p.push(tube([fork, mid, c], 0.009, bark, 6, 4));
+    for (let i = 0; i < 46; i++) {
+      // Leaves on twigs round the cluster, pointing out and a little up.
+      const off = new THREE.Vector3(rnd() - 0.5, (rnd() - 0.5) * 0.75, rnd() - 0.5).multiplyScalar(0.23);
+      const at = c.clone().add(off);
+      const dir = off.clone().normalize().add(new THREE.Vector3(0, 0.3, 0)).add(new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.9));
+      foliage.push({ g: smallLeaf(at, dir, 0.055 + rnd() * 0.025, 0.011, rnd() * 3), color: leaves[i % leaves.length]! });
+    }
+  }
+  return [...p, ...byColor(foliage)];
+}
+
+/** A tall leafy plant in the corner: big paddle leaves on long stems, from
+ *  a dark ceramic planter, kept to the corner side of the shelves. */
+export const TALL_PLANT = { x: -2.08, z: -1.9 } as const;
+function tallPlantParts(): Part[] {
+  const rnd = seeded(11);
+  const { x, z } = TALL_PLANT;
+  const h = 0.38;
+  const p: Part[] = [
+    cyl(0.13, 0.11, h, [x, h / 2, z], "#2c2925", { seg: 18 }),
+    cyl(0.118, 0.118, 0.006, [x, h + 0.002, z], "#231b14", { seg: 14 }),
+  ];
+  const greens = ["#4b6a40", "#587a4a", "#42603a", "#5f8150"];
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    // Fan out into the room (+x, +z), never back into the corner.
+    const a = 0.15 + (i / (n - 1)) * 1.3 + (rnd() - 0.5) * 0.2;
+    const lean = 0.12 + rnd() * 0.22;
+    const top = 0.95 + rnd() * 0.5;
+    const out = new THREE.Vector3(Math.sin(a) * 0.55, 0, Math.cos(a));
+    const s0 = new THREE.Vector3(x + (rnd() - 0.5) * 0.05, h - 0.01, z + (rnd() - 0.5) * 0.05);
+    const s1 = s0.clone().addScaledVector(out, lean * (top - h)).setY(top);
+    p.push(tube([s0, s0.clone().lerp(s1, 0.5).addScaledVector(out, -0.02), s1], 0.006, "#4a5a35", 6, 4));
+    const dir = out.clone().multiplyScalar(0.55 + rnd() * 0.3).add(new THREE.Vector3(0, 1, 0));
+    p.push({ g: leaf(s1, dir, 0.36 + rnd() * 0.14, 0.075 + rnd() * 0.02, { seg: 6, fold: 0.32, droop: 0.25 + rnd() * 0.2, roll: (rnd() - 0.5) * 0.6 }), color: greens[i % greens.length]!, face: true });
+  }
+  return p;
+}
+
+/** A trailing pothos on the upper shelf: a mound of heart-shaped leaves and
+ *  vines spilling over the shelf's edge. */
+function trailingParts(potX: number): Part[] {
+  const rnd = seeded(3);
+  const z = SHELF_Z;
+  const y = SHELF_HIGH + 0.015;
+  const p: Part[] = [cyl(0.06, 0.048, 0.085, [potX, y + 0.0425, z], "#d8d0c2", { seg: 16 }), cyl(0.052, 0.052, 0.006, [potX, y + 0.087, z], "#2b2119", { seg: 12 })];
+  const greens = ["#5b8040", "#6f9450", "#4e7037", "#7d9d58"];
+  const top = new THREE.Vector3(potX, y + 0.085, z);
+  const foliage: Part[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = rnd() * Math.PI * 2;
+    const dir = new THREE.Vector3(Math.cos(a), 0.7 + rnd() * 0.6, Math.sin(a));
+    foliage.push({ g: leaf(top.clone().add(new THREE.Vector3(Math.cos(a) * 0.02, 0, Math.sin(a) * 0.02)), dir, 0.05 + rnd() * 0.015, 0.024, { seg: 3, heart: true, fold: 0.25, droop: 0.4, roll: (rnd() - 0.5) * 0.8 }), color: greens[i % greens.length]! });
+  }
+  // Vines: over the front edge, down past the lower shelf's empty end.
+  const edge = SHELF_Z + 0.13;
+  const vines = [
+    { dx: -0.05, len: 0.5 },
+    { dx: 0.0, len: 0.34 },
+    { dx: 0.04, len: 0.6 },
+    { dx: 0.07, len: 0.26 },
+  ];
+  for (const v of vines) {
+    const pts = [
+      new THREE.Vector3(potX + v.dx * 0.4, y + 0.08, z + 0.03),
+      new THREE.Vector3(potX + v.dx * 0.8, y + 0.04, edge),
+      new THREE.Vector3(potX + v.dx, y - v.len * 0.45, edge + 0.025),
+      new THREE.Vector3(potX + v.dx * 1.2, y - v.len, edge + 0.012),
+    ];
+    const curve = new THREE.CatmullRomCurve3(pts);
+    p.push({ g: new THREE.TubeGeometry(curve, 10, 0.0022, 3, false), color: "#4a6a33", face: true });
+    const k = Math.round(v.len / 0.045);
+    for (let j = 1; j <= k; j++) {
+      const t = 0.15 + (j / k) * 0.85;
+      const at = curve.getPoint(t);
+      const side = j % 2 ? 1 : -1;
+      const dir = new THREE.Vector3(side * 0.8, -0.6 - rnd() * 0.4, 0.5);
+      foliage.push({ g: leaf(at, dir, 0.038 + rnd() * 0.014, 0.02, { seg: 3, heart: true, fold: 0.25, droop: 0.2, roll: side * 0.5 }), color: greens[(j + 1) % greens.length]! });
+    }
+  }
+  return [...p, ...byColor(foliage)];
+}
+
+function roomParts(look: Look, potX: number, table: boolean, decor: Decor = NO_DECOR): Part[] {
   const C = palette(look);
   const p: Part[] = [];
+  const v9 = look.warm ? decor : NO_DECOR;
+  // v9: the slat wall first: it hides the left wall, and drawn first the
+  // depth test skips the wall's pixels behind it (less overdraw).
+  if (v9.slats) p.push(...slatParts());
   // Shell: floor, back wall, left wall. Subdivided so the baked light pools,
   // the window patch and the corner shadows have vertices to live on.
-  p.push({ g: place(new THREE.PlaneGeometry(6, 6, 40, 40), [0.4, 0, 0.6], [-Math.PI / 2, 0, 0]), color: C.floor, tex: FLOOR });
+  // v9: the floor can be light oak planks (seams and grain from the shader).
+  p.push({ g: place(new THREE.PlaneGeometry(6, 6, 40, 40), [0.4, 0, 0.6], [-Math.PI / 2, 0, 0]), color: v9.planks ? "#86694d" : C.floor, tex: v9.planks ? PLANK : FLOOR });
   p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 36, 26), [0.4, 2.2, BACK]), color: C.wall, tex: PLASTER });
   p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 36, 26), [LEFT, 2.2, 0.6], [0, Math.PI / 2, 0]), color: C.wallLeft, tex: PLASTER });
   if (look.warm) {
@@ -340,8 +602,11 @@ function roomParts(look: Look, potX: number, table: boolean): Part[] {
   const sx = -1.45;
   for (const y of [SHELF_LOW, SHELF_HIGH]) p.push(box(0.8, 0.03, 0.24, [sx, y, SHELF_Z], C.shelf, { seg: [8, 1, 2], tex: WOOD }));
   // The shelf plant (at the far end when AXA's terminal stands beside the agents).
-  p.push(cyl(0.065, 0.05, 0.1, [potX, 1.715, SHELF_Z], C.pot, { seg: 12 }));
-  for (let i = 0; i < 6; i++) {
+  // v9: with the plants on, a trailing pothos; and an olive tree and a tall
+  // leafy plant by the window wall.
+  if (v9.plants) p.push(...trailingParts(potX), ...oliveParts(), ...tallPlantParts());
+  else p.push(cyl(0.065, 0.05, 0.1, [potX, 1.715, SHELF_Z], C.pot, { seg: 12 }));
+  for (let i = 0; i < (v9.plants ? 0 : 6); i++) {
     const a = (i / 6) * Math.PI * 2;
     p.push(
       cyl(0.0, 0.03, 0.2, [potX + Math.cos(a) * 0.03, 1.84, SHELF_Z + Math.sin(a) * 0.03], C.leaf, {
@@ -1001,7 +1266,7 @@ function contact(p: THREE.Vector3) {
 export type Channels = { sky: number; ao: number; lamp: number; win: number; glow: number; side: number };
 
 /** The light channels at one vertex. Exported for tests. */
-export function channels(p: THREE.Vector3, n: THREE.Vector3, look: Look = V2): Channels {
+export function channels(p: THREE.Vector3, n: THREE.Vector3, look: Look = V2, contactShadows = true): Channels {
   const sky = look.premium ? 0.62 + 0.38 * n.y : 0.5 + 0.5 * n.y;
 
   // Desk lamp (v7, the tiered globe): light all round, strongest below —
@@ -1049,7 +1314,7 @@ export function channels(p: THREE.Vector3, n: THREE.Vector3, look: Look = V2): C
         THREE.MathUtils.smoothstep(0.42 - Math.abs(p.z - DESK_Z), 0, 0.2)
       : 0;
   ao *= 1 - 0.55 * underDesk;
-  if (look.premium) ao *= contact(p);
+  if (look.premium && contactShadows) ao *= contact(p);
 
   // The night table's picture light: a small warm cone, down and out.
   const toSide = tmp.d.copy(SIDE_LIGHT).sub(p);
@@ -1070,8 +1335,10 @@ const axisOf = (n: THREE.Vector3) => {
 
 const P = new THREE.Vector3();
 const N = new THREE.Vector3();
+const Q = new THREE.Vector3();
+const ZERO: Channels = { sky: 0, ao: 0, lamp: 0, win: 0, glow: 0, side: 0 };
 function bakeParts(parts: Part[], look: Look) {
-  const geoms = parts.map(({ g, color, emit = 0, id = 0, tex = 0 }) => {
+  const geoms = parts.map(({ g, color, emit = 0, id = 0, tex = 0, face = false }) => {
     const flat = g.index ? g.toNonIndexed() : g;
     if (flat !== g) g.dispose();
     flat.deleteAttribute("uv");
@@ -1085,13 +1352,27 @@ function bakeParts(parts: Part[], look: Look) {
     const texs = new Float32Array(pos.count);
     const sides = new Float32Array(pos.count);
     const a = new THREE.Color(color);
+    let c = ZERO;
     for (let i = 0; i < pos.count; i++) {
-      P.fromBufferAttribute(pos, i);
-      N.fromBufferAttribute(nor, i);
-      const c = channels(P, N, look);
-      albedo.set([a.r, a.g, a.b], i * 3);
-      l1.set([c.sky, c.ao, c.lamp], i * 3);
-      l2.set([c.win, c.glow, emit], i * 3);
+      if (!face || i % 3 === 0) {
+        P.fromBufferAttribute(pos, i);
+        N.fromBufferAttribute(nor, i);
+        if (face) P.add(Q.fromBufferAttribute(pos, i + 1)).add(Q.fromBufferAttribute(pos, i + 2)).multiplyScalar(1 / 3);
+        // Face-baked parts (leaves, stems) stand clear of the surfaces the
+        // contact shadows darken: skip those, most of the cost.
+        c = channels(P, N, look, !face);
+      }
+      // (Plain writes: no array per vertex, the room has tens of thousands.)
+      const k = i * 3;
+      albedo[k] = a.r;
+      albedo[k + 1] = a.g;
+      albedo[k + 2] = a.b;
+      l1[k] = c.sky;
+      l1[k + 1] = c.ao;
+      l1[k + 2] = c.lamp;
+      l2[k] = c.win;
+      l2[k + 1] = c.glow;
+      l2[k + 2] = emit;
       texs[i] = tex ? tex * 3 + axisOf(N) : 0;
       sides[i] = c.side;
     }
@@ -1113,7 +1394,7 @@ function bakeParts(parts: Part[], look: Look) {
 
 /** Every mesh's geometry, built once per look. Project objects are keyed by
  *  the slugs given, in that order (their ids are BOOK + index). */
-export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = [], floorKind: FloorLampKind = "arc") {
+export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = [], floorKind: FloorLampKind = "arc", decor: Decor = NO_DECOR) {
   const C = palette(look);
   const books = bookParts(bookCount, look);
   const things = slugs.flatMap((slug, i) => {
@@ -1125,7 +1406,7 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
   return {
     // v6 perf: the LED strip is baked into the room (one draw call less);
     // its colour comes from the shader by id, so it needs no mesh of its own.
-    room: bakeParts([...roomParts(look, things.length ? -1.12 : -1.25, things.length > 0), ...(look.warm ? ledParts() : [])], look),
+    room: bakeParts([...roomParts(look, things.length ? -1.12 : -1.25, things.length > 0, decor), ...(look.warm ? ledParts() : [])], look),
     chair: bakeAt(chairParts(look), look, CHAIR_AT),
     blind: bakeAt(blindParts(look), look, new THREE.Vector3(0, BLIND_TOP, 0)),
     drawer: bakeParts(drawerParts(look), look),

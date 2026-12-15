@@ -328,3 +328,95 @@ describe("/room v8: hover labels and standing lamps", () => {
     }
   });
 });
+
+describe("/room v9: light tones, slats, plants, planks", () => {
+  it("leaves the room as designed at Warm and keeps brightness at every tone", async () => {
+    const { toneTint, toneColor, TONE } = await import("@/app/room/light-tones");
+    const w = toneTint(TONE.warm);
+    for (const c of w) expect(c).toBeCloseTo(1, 6);
+    const lum = (c: number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    const warm = toneColor(TONE.warm);
+    for (let t = 0; t <= 1; t += 0.05) {
+      const tint = toneTint(t);
+      const lit = [warm[0] * tint[0], warm[1] * tint[1], warm[2] * tint[2]];
+      expect(lum(lit)).toBeCloseTo(lum(warm), 5);
+      for (const c of tint) expect(Number.isFinite(c) && c > 0).toBe(true);
+    }
+  });
+
+  it("names tones in Kelvin on the white part and by colour elsewhere", async () => {
+    const { toneLabel, TONE } = await import("@/app/room/light-tones");
+    expect(toneLabel(TONE.warm)).toBe("2700 K");
+    expect(toneLabel(TONE.candle)).toBe("2200 K");
+    expect(toneLabel(TONE.neutral)).toBe("3500 K");
+    expect(toneLabel(TONE.night)).toBe("Blue");
+    expect(toneLabel(TONE.dusk)).toBe("Dusk");
+  });
+
+  it("has the five presets, Warm first, each recognised from its tones", async () => {
+    const { PRESETS, presetOf, DEFAULT_LIGHTS } = await import("@/app/room/light-tones");
+    expect(PRESETS.map((p) => p.label)).toEqual(["Warm", "Candle", "Neutral", "Dusk", "Night"]);
+    for (const p of PRESETS) expect(presetOf(p.tones)).toBe(p.name);
+    expect(presetOf(DEFAULT_LIGHTS.tones)).toBe("warm");
+    expect(presetOf({ ...DEFAULT_LIGHTS.tones, led: 0.1 })).toBe("custom");
+  });
+
+  it("reads a stored choice field by field; anything bad is the default", async () => {
+    const { readLights, DEFAULT_LIGHTS } = await import("@/app/room/light-tones");
+    expect(readLights(null)).toEqual(DEFAULT_LIGHTS);
+    expect(readLights("not json")).toEqual(DEFAULT_LIGHTS);
+    const r = readLights(JSON.stringify({ tones: { desk: 0.2, led: 7, pend: "x" }, on: { track: false, floor: "no" } }));
+    expect(r.tones.desk).toBe(0.2);
+    expect(r.tones.led).toBe(DEFAULT_LIGHTS.tones.led);
+    expect(r.tones.pend).toBe(DEFAULT_LIGHTS.tones.pend);
+    expect(r.on.track).toBe(false);
+    expect(r.on.floor).toBe(true);
+  });
+
+  it("adds the slats, plants and planks to the room mesh only when switched on", async () => {
+    const { buildRoom, NO_DECOR, SLATS, WINDOW, LEFT, CEILING } = await import("@/app/room/room-geometry");
+    const look = { premium: true, warm: true };
+    const off = buildRoom(7, look, [], "arc", NO_DECOR).room;
+    const on = buildRoom(7, look, [], "arc", { slats: true, plants: true, planks: true }).room;
+    const codes = (g: typeof on) => new Set(Array.from(g.attributes.aTex!.array as Float32Array, (v) => Math.floor(v / 3 + 0.01)));
+    expect(codes(off).has(4) || codes(off).has(5)).toBe(false);
+    expect(codes(on).has(4)).toBe(true);
+    expect(codes(on).has(5)).toBe(true);
+    // Cheap: one mesh, a bounded number of vertices more.
+    const added = on.attributes.position!.count - off.attributes.position!.count;
+    expect(added).toBeGreaterThan(0);
+    expect(added).toBeLessThan(60000);
+    const pos = on.attributes.position!.array as Float32Array;
+    const tex = on.attributes.aTex!.array as Float32Array;
+    const { z: wz, y: wy, w: ww, h: wh } = WINDOW;
+    for (let i = 0; i < pos.length; i += 3) {
+      const [x, y, z] = [pos[i]!, pos[i + 1]!, pos[i + 2]!];
+      expect(Number.isFinite(x + y + z)).toBe(true);
+      // (The wall planes run on above the ceiling; nothing else does.)
+      if (x > LEFT + 0.001 && z > -2.099) expect(y).toBeLessThanOrEqual(CEILING + 0.01);
+      // Everything in the room (not the shell's oversized planes) stays in front of the left wall.
+      if (y > 0.002 && y < CEILING - 0.002 && z > -2.09) expect(x).toBeGreaterThanOrEqual(LEFT - 0.01);
+      // No slat crosses the window opening.
+      if (Math.floor(tex[i / 3]! / 3 + 0.01) === 4) {
+        const inside = Math.abs(z - wz) < ww / 2 - 0.01 && Math.abs(y - wy) < wh / 2 - 0.01;
+        expect(inside).toBe(false);
+        expect(z).toBeGreaterThanOrEqual(SLATS.z0 - 1e-6);
+      }
+    }
+    // The low look (no warm practicals) is unchanged by the switches.
+    const plain = { premium: true, warm: false };
+    expect(buildRoom(7, plain, [], "arc", { slats: true, plants: true, planks: true }).room.attributes.position!.count).toBe(
+      buildRoom(7, plain, [], "arc", NO_DECOR).room.attributes.position!.count,
+    );
+  });
+
+  it("keeps three.js out of the page's first bundle", () => {
+    const read = (f: string) => readFileSync(`${process.cwd()}/app/room/${f}`, "utf8");
+    for (const f of ["room-entry.tsx", "lights-panel.tsx", "light-tones.ts", "room-options.ts", "hover-tip.tsx"]) {
+      const src = read(f);
+      expect(src).not.toMatch(/from "three"/);
+      // Only types may come from the 3D modules.
+      expect(src).not.toMatch(/^import \{[^}]*\} from "\.\/(room-geometry|room-material|room-scene|desk-keyboard)"/m);
+    }
+  });
+});

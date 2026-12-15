@@ -749,3 +749,102 @@
 .rk-quiet { color: var(--muted); }
 .room-dev-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
 .room-dev-pick legend { width: 100%; opacity: 0.7; margin-bottom: 0.15rem; }
+
+/* ---------------------------------------------------------------------------
+   Room v9: the Lights panel. The hover labels' dark glass, a little larger:
+   presets, one tone for all, then a row per light. */
+.room-lights {
+  position: absolute;
+  left: 1rem;
+  bottom: 4.2rem;
+  z-index: 30;
+  box-sizing: border-box;
+  width: min(19.5rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 6rem);
+  overflow: auto;
+  padding: 0.85rem 0.95rem 0.9rem;
+  border-radius: 14px;
+  background: rgb(18 17 16 / 0.8);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+  color: #f1ece4;
+  font-family: var(--font-numeric), ui-monospace, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .room-lights { animation: room-lights-in 0.18s ease-out; }
+  @keyframes room-lights-in { from { opacity: 0; transform: translateY(6px); } }
+}
+.room-lights fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rl-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.7rem; }
+.rl-title { margin: 0; font-size: 11px; color: #f1ece4; }
+.rl-close {
+  background: none; border: 0; padding: 0.2rem 0; cursor: pointer;
+  color: rgb(241 236 228 / 0.6); font: inherit; letter-spacing: inherit; text-transform: inherit;
+}
+.rl-close:hover { color: #f1ece4; }
+.rl-close kbd { margin-left: 0.35rem; font-family: inherit; opacity: 0.6; }
+.room-lights :focus-visible,
+.rl-chip:has(input:focus-visible),
+.rl-switch:has(input:focus-visible) { outline: 1.5px solid var(--room-accent, #e8b878); outline-offset: 2px; }
+.room-lights input[type="radio"],
+.room-lights input[type="checkbox"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+
+.rl-presets { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 1.05rem; }
+.rl-chip {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.34rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  color: rgb(241 236 228 / 0.72);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+}
+.rl-chip:hover { color: #f1ece4; border-color: rgb(255 255 255 / 0.28); }
+.rl-chip[data-on] { color: #f1ece4; border-color: rgb(255 255 255 / 0.42); background: rgb(255 255 255 / 0.06); }
+.rl-sw, .rl-dot { width: 0.55rem; height: 0.55rem; border-radius: 50%; flex: none; box-shadow: 0 0 6px currentColor; }
+.rl-sw { box-shadow: none; }
+
+.rl-tone { display: block; margin-bottom: 0.75rem; }
+.rl-label { display: flex; justify-content: space-between; margin-bottom: 0.4rem; color: rgb(241 236 228 / 0.72); }
+.rl-val { color: #f1ece4; }
+
+/* The tone sliders: the tone line itself is the track. */
+.rl-range {
+  -webkit-appearance: none; appearance: none;
+  display: block; width: 100%; height: 0.5rem; margin: 0;
+  border-radius: 999px;
+  background: var(--rl-gradient);
+  cursor: pointer;
+}
+.rl-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 0.95rem; height: 0.95rem; border-radius: 50%;
+  background: #f1ece4; border: 2px solid rgb(18 17 16 / 0.85);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
+}
+.rl-range::-moz-range-thumb {
+  width: 0.8rem; height: 0.8rem; border-radius: 50%;
+  background: #f1ece4; border: 2px solid rgb(18 17 16 / 0.85);
+}
+.rl-range-small { height: 0.32rem; }
+.rl-range-small::-webkit-slider-thumb { width: 0.75rem; height: 0.75rem; }
+
+.rl-rows { list-style: none; margin: 0; padding: 0.55rem 0 0; border-top: 1px solid rgb(255 255 255 / 0.08); display: grid; gap: 0.15rem; }
+.rl-row { display: grid; grid-template-columns: 8.4rem 1fr; align-items: center; gap: 0.6rem; min-height: 1.9rem; }
+.rl-switch { position: relative; display: flex; align-items: center; gap: 0.5rem; cursor: pointer; color: #f1ece4; border-radius: 4px; }
+.rl-row[data-off] .rl-switch { color: rgb(241 236 228 / 0.45); }
+.rl-row[data-off] .rl-dot { background: transparent !important; box-shadow: inset 0 0 0 1px rgb(241 236 228 / 0.4); }
+.rl-row[data-off] .rl-range { opacity: 0.35; }
+.rl-dot { color: transparent; box-shadow: 0 0 6px rgb(255 200 140 / 0.35); }
+
+/* Phones: under the Dev button, clear of the stacked HUD. */
+@media (max-width: 699px) {
+  .room-lights { top: 4.4rem; bottom: auto; left: 0.75rem; right: 0.75rem; width: auto; max-height: calc(100dvh - 15rem); }
+  .rl-row { grid-template-columns: 8rem 1fr; }
+}

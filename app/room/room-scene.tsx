@@ -29,6 +29,9 @@ import {
   LEFT,
   PENDANTS,
   floorLampRig,
+  NO_DECOR,
+  SLATS,
+  type Decor,
   type FloorLampKind,
   TRACK_SPOTS,
   LED,
@@ -46,8 +49,10 @@ import {
   nightAt,
   PALETTES,
   paletteAt,
+  PRACTICAL,
   roomMaterial,
 } from "./room-material";
+import { DEFAULT_LIGHTS, toneTint, type RGB, type Tones } from "./light-tones";
 import { ScreenBar } from "./screen-bar";
 import { NEW_TAB, ScreenBrowser, type BrowserHandle } from "./screen-browser";
 import { ScreenK15 } from "./screen-k15";
@@ -213,6 +218,8 @@ const setCursor = (el: HTMLElement, c: string) => {
 const setUniform = (m: THREE.ShaderMaterial, k: string, v: number) => {
   m.uniforms[k]!.value = v;
 };
+/** A linear RGB triple as a colour (three's working space is linear). */
+const tinted = (c: RGB) => new THREE.Color().setRGB(c[0], c[1], c[2], THREE.LinearSRGBColorSpace);
 const setColor = (m: THREE.ShaderMaterial, k: string, c: THREE.Color) => {
   (m.uniforms[k]!.value as THREE.Color).copy(c);
 };
@@ -260,6 +267,10 @@ type Props = {
   screenSeen: boolean;
   /** v8: which standing lamp stands left of the window (Dev panel). */
   floorKind?: FloorLampKind;
+  /** v9: the slat wall, the plants, the plank floor (Dev panel). */
+  decor?: Decor;
+  /** v9: the visitor's light tones, per light (the Lights panel). */
+  tones?: Tones;
   /** v7: the desk keyboard plays its sound (sound on, key sound on). */
   keySound: boolean;
   /** v7: the screen's sound switch (state and toggle). */
@@ -293,12 +304,16 @@ function Room(props: Props) {
   const slugs = useMemo(() => (features.things ? projects.map((p) => p.slug) : []), [features.things, projects]);
   const floorKind: FloorLampKind = props.floorKind ?? "arc";
   const floorRig = useMemo(() => floorLampRig(floorKind), [floorKind]);
-  const geo = useMemo(() => buildRoom(projects.length, look, slugs, floorKind), [projects.length, look, slugs, floorKind]);
+  const d = props.decor ?? NO_DECOR;
+  const decor = useMemo(() => ({ slats: d.slats, plants: d.plants, planks: d.planks }), [d.slats, d.plants, d.planks]);
+  const geo = useMemo(() => buildRoom(projects.length, look, slugs, floorKind, decor), [projects.length, look, slugs, floorKind, decor]);
+  const tones = props.tones ?? DEFAULT_LIGHTS.tones;
   useEffect(() => () => disposeRoom(geo), [geo]);
   const mats = useMemo(
     () => {
       const room = roomMaterial();
       setPracticalRig(room, { pendants: PENDANTS, floor: floorLampRig("arc").bulb, track: TRACK_SPOTS });
+      (room.uniforms.uSlat!.value as THREE.Vector3).set(SLATS.z0, SLATS.pitch, SLATS.width / SLATS.pitch);
       return { room, keys: keycapMaterial(), halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial(), side: haloMaterial(), pend: haloMaterial(), floor: haloMaterial(), track: haloMaterial() };
     },
     [],
@@ -439,7 +454,24 @@ function Room(props: Props) {
       night: features.daynight ? nightAt(hour) : 1,
       city: features.city,
     });
-    const halo = ember && features.egg ? HALO_COLORS.ember : HALO_COLORS.warm;
+    // v9: each light in the visitor's tone (1, 1, 1 at Warm: as designed).
+    const tint = {
+      desk: tinted(toneTint(tones.desk)),
+      floor: tinted(toneTint(tones.floor)),
+      pend: tinted(toneTint(tones.pend)),
+      track: tinted(toneTint(tones.track)),
+      led: tinted(toneTint(tones.led)),
+    };
+    (mats.room.uniforms.uLamp!.value as THREE.Color).multiply(tint.desk);
+    setColor(mats.room, "uTintLamp", tint.desk);
+    setColor(mats.room, "uTintPend", tint.pend);
+    setColor(mats.room, "uTintFloor", tint.floor);
+    setColor(mats.room, "uTintTrack", tint.track);
+    setColor(mats.room, "uLedTint", tint.led);
+    setColor(mats.room, "uPendC", PRACTICAL.pendant.clone().multiply(tint.pend));
+    setColor(mats.room, "uTrackC", PRACTICAL.track.clone().multiply(tint.track));
+    setUniform(mats.room, "uGloss", decor.planks && warm ? 1.7 : 1);
+    const halo = (ember && features.egg ? HALO_COLORS.ember : HALO_COLORS.warm).clone().multiply(tint.desk);
     setColor(mats.halo, "uColor", halo);
     setColor(mats.cone, "uColor", halo);
     setColor(mats.term, "uColor", new THREE.Color("#e8b878"));
@@ -454,21 +486,21 @@ function Room(props: Props) {
     setUniform(mats.room, "uFloorOn", props.room.floorLamp ? 1 : 0);
     setUniform(mats.room, "uTrackOn", props.room.track ? 1 : 0);
     setUniform(mats.room, "uLedOn", props.room.led ? 1 : 0);
-    setColor(mats.pend, "uColor", new THREE.Color("#ffb060"));
-    setColor(mats.floor, "uColor", new THREE.Color(floorRig.haloColor));
-    setColor(mats.track, "uColor", new THREE.Color("#ffd6a0"));
+    setColor(mats.pend, "uColor", new THREE.Color("#ffb060").multiply(tint.pend));
+    setColor(mats.floor, "uColor", new THREE.Color(floorRig.haloColor).multiply(tint.floor));
+    setColor(mats.track, "uColor", new THREE.Color("#ffd6a0").multiply(tint.track));
     // v8: the standing lamp's light follows its kind (place, shape, colour).
     setPracticalRig(mats.room, {
       pendants: PENDANTS,
       floor: floorRig.bulb,
       track: TRACK_SPOTS,
       floorDown: floorRig.down,
-      floorColor: new THREE.Color(floorRig.color).multiplyScalar(floorRig.power),
+      floorColor: new THREE.Color(floorRig.color).multiplyScalar(floorRig.power).multiply(tint.floor),
     });
     retint();
     gl.setClearColor(palette.clear);
     invalidate();
-  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, props.room.pendants, props.room.floorLamp, props.room.track, props.room.led, warm, hour, lampOn, ember, mats, palette, gl, invalidate, retint, floorRig]);
+  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, props.room.pendants, props.room.floorLamp, props.room.track, props.room.led, warm, hour, lampOn, ember, mats, palette, gl, invalidate, retint, floorRig, tones, decor.planks]);
 
   // Camera: flights between poses. `from` is wherever the camera is when
   // the view changes, so a reversal mid-flight never jumps.

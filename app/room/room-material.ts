@@ -237,6 +237,17 @@ export function roomMaterial() {
       /** v6: the LED strip behind the monitor (colour drifts from script). */
       uLed: { value: new THREE.Color("#d9a67a") },
       uLedOn: { value: 1 },
+      /** v9: the visitor's light tones, as tints on each light's glowing
+       *  glass (1 = as designed); the light itself is tinted on the CPU. */
+      uTintLamp: { value: new THREE.Color(1, 1, 1) },
+      uTintPend: { value: new THREE.Color(1, 1, 1) },
+      uTintFloor: { value: new THREE.Color(1, 1, 1) },
+      uTintTrack: { value: new THREE.Color(1, 1, 1) },
+      uLedTint: { value: new THREE.Color(1, 1, 1) },
+      /** v9: the oak slat wall (first slat's z, pitch, slat width / pitch)
+       *  and the plank floor's sheen. */
+      uSlat: { value: new THREE.Vector3(0, 0.07, 0.6) },
+      uGloss: { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 albedo;
@@ -265,7 +276,8 @@ export function roomMaterial() {
       uniform vec3 uSky, uGround, uWin, uLamp, uGlow, uPane, uSide;
       uniform float uLampOn, uHover, uHoverK, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean, uSideOn, uRoomL, uBlind;
       uniform float uWarm, uAmb, uSheen, uPendOn, uFloorOn, uTrackOn, uLedOn, uRich, uFloorDown;
-      uniform vec3 uLed;
+      uniform vec3 uLed, uLedTint, uTintLamp, uTintPend, uTintFloor, uTintTrack, uSlat;
+      uniform float uGloss;
       uniform vec3 uPend[3], uTrackP[3], uTrackD[3], uFloorP, uPendC, uFloorC, uTrackC;
       varying vec3 vNor;
       varying float vSide;
@@ -277,6 +289,12 @@ export function roomMaterial() {
       varying float vTex;
       varying vec3 vPos;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      // v9: a cheaper hash (no sin), for the per-pixel wood patterns.
+      float hash2(vec2 p) {
+        vec3 q = fract(vec3(p.xyx) * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
       // A far skyline with a few lit windows, in the pane's (z, y) plane.
       vec3 city(vec2 q) {
         float col = floor(q.x * 14.0);
@@ -322,14 +340,14 @@ export function roomMaterial() {
         for (int i = 0; i < 3; i++) {
           float a = reach(p, n, uPend[i], 9.0, l);
           sum += uPendC * a * uPendOn;
-          if (floorish) sum += uPendC * uPendOn * sheen(p, n, l, v) * 0.5 / (1.0 + 2.0 * dot(uPend[i] - p, uPend[i] - p));
+          if (floorish) sum += uPendC * uPendOn * sheen(p, n, l, v) * 0.5 * uGloss / (1.0 + 2.0 * dot(uPend[i] - p, uPend[i] - p));
         }
         // The mushroom lamp: a broad pool below the dome's rim (the wall
         // under the shade, the floor), and a softer glow through the glass.
         float f = reach(p, n, uFloorP, 1.6, l) * shadow(p, uFloorP);
         float cones = mix(1.0, smoothstep(0.05, 0.4, l.y) * 1.15 + 0.3, uFloorDown);
         sum += uFloorC * f * cones * uFloorOn;
-        if (floorish) sum += uFloorC * uFloorOn * sheen(p, n, l, v) * 0.25 / (1.0 + dot(uFloorP - p, uFloorP - p));
+        if (floorish) sum += uFloorC * uFloorOn * sheen(p, n, l, v) * 0.25 * uGloss / (1.0 + dot(uFloorP - p, uFloorP - p));
         // Track spots: tight cones grazing the back wall (the cone test
         // first; most pixels are outside every cone).
         if (rich && uTrackOn > 0.0) {
@@ -346,21 +364,55 @@ export function roomMaterial() {
         vec3 q = vec3(clamp(p.x, -0.78, 0.78), 0.757, -2.083);
         vec3 dq = q - p;
         float lf = (0.45 + 0.55 * max(dot(n, normalize(dq + vec3(0.0, 0.0, 0.0001))), 0.0)) / (1.0 + 70.0 * dot(dq, dq));
-        sum += uLed * lf * 0.9 * uLedOn;
+        sum += uLed * uLedTint * lf * 0.9 * uLedOn;
         return sum * uLampK;
+      }
+      // v9: oak slats on the window wall: each slat its own shade, a soft
+      // rounded front, lit more up high (grazed from above). Returns the
+      // grain's texture coordinates in g.
+      float slats(float axis, out vec2 g) {
+        float s = (vPos.z - uSlat.x) / uSlat.y;
+        float id = floor(s);
+        float across = clamp(fract(s) / uSlat.z, 0.0, 1.0);
+        float h = hash2(vec2(id, 5.0));
+        g = vec2(vPos.z * 2.2 + h * 7.0, vPos.y * 0.42);
+        float bevel = axis < 0.5 ? 0.8 + 0.8 * across * (1.0 - across) : 0.74;
+        float graze = mix(0.74, 1.12, clamp(vPos.y * 0.44, 0.0, 1.0));
+        return (0.9 + 0.2 * h) * bevel * graze;
+      }
+      // v9: oak planks along z, staggered, with dark seams (antialiased).
+      float planks(out vec2 g) {
+        float w = vPos.x / 0.155;
+        float row = floor(w);
+        float u = fract(w);
+        float zz = (vPos.z + hash2(vec2(row, 2.0)) * 1.9) / 1.3;
+        float piece = floor(zz);
+        float v = fract(zz);
+        vec2 fw = fwidth(vec2(w, zz)) * 1.2;
+        float su = smoothstep(0.0, max(fw.x, 0.01), min(u, 1.0 - u));
+        float sv = smoothstep(0.0, max(fw.y, 0.003), min(v, 1.0 - v));
+        float h = hash2(vec2(row, piece));
+        g = vec2(u * 0.3 + h * 3.0, vPos.z * 0.45);
+        return (0.86 + 0.24 * h) * mix(0.42, 1.0, su * sv);
       }
       void main() {
         vec3 alb = vAlb;
-        if (vTex > 0.5 && uDetail > 0.0) {
+        if (vTex > 0.5) {
           float mat = floor(vTex / 3.0 + 0.01);
           float axis = vTex - mat * 3.0;
-          vec2 uv = axis < 0.5 ? vPos.zy : axis < 1.5 ? vPos.xz : vPos.xy;
-          float d;
-          if (mat < 1.5) d = texture2D(uWood, uv * vec2(1.1, 3.2)).r / uWoodMean;
-          else if (mat < 2.5) d = texture2D(uPlaster, uv * 0.7).r / uPlasterMean;
-          else d = texture2D(uWood, uv.yx * vec2(0.9, 0.35)).r / uWoodMean;
-          float k = mat < 1.5 ? 0.55 : mat < 2.5 ? 0.35 : 0.4;
-          alb *= mix(1.0, clamp(d, 0.4, 1.6), k * uDetail);
+          vec2 g = vec2(0.0);
+          if (mat > 4.5) alb *= planks(g);
+          else if (mat > 3.5) alb *= slats(axis, g);
+          if (uDetail > 0.0) {
+            vec2 uv = axis < 0.5 ? vPos.zy : axis < 1.5 ? vPos.xz : vPos.xy;
+            float d;
+            if (mat > 3.5) d = texture2D(uWood, g).r / uWoodMean;
+            else if (mat < 1.5) d = texture2D(uWood, uv * vec2(1.1, 3.2)).r / uWoodMean;
+            else if (mat < 2.5) d = texture2D(uPlaster, uv * 0.7).r / uPlasterMean;
+            else d = texture2D(uWood, uv.yx * vec2(0.9, 0.35)).r / uWoodMean;
+            float k = mat > 3.5 ? 0.5 : mat < 1.5 ? 0.55 : mat < 2.5 ? 0.35 : 0.4;
+            alb *= mix(1.0, clamp(d, 0.4, 1.6), k * uDetail);
+          }
         }
         vec3 L = (mix(uGround, uSky, vL1.x) * uAmb + uWin * vL2.x * (1.0 - 0.85 * uBlind) + uGlow * vL2.y) * uFade
           + uLamp * (uLampOn * uLampK * vL1.z)
@@ -371,22 +423,25 @@ export function roomMaterial() {
         float e = vL2.z;
         // Emissives follow their own switch: the desk lamp, or (v5) a practical.
         float on = abs(vId - 33.0) < 0.5 ? uPendOn : abs(vId - 34.0) < 0.5 ? uFloorOn : abs(vId - 35.0) < 0.5 ? uTrackOn : uLampOn;
-        if (abs(vId - 36.0) < 0.5) c = mix(c, uLed * 1.35 + 0.08, uLedOn * uLampK);
+        if (abs(vId - 36.0) < 0.5) c = mix(c, uLed * uLedTint * 1.35 + 0.08, uLedOn * uLampK);
+        // v9: each light's glass glows in the visitor's tone (glowing pixels only).
+        vec3 tint = vec3(1.0);
+        if (e < 0.0) tint = abs(vId - 33.0) < 0.5 ? uTintPend : abs(vId - 34.0) < 0.5 ? uTintFloor : abs(vId - 35.0) < 0.5 ? uTintTrack : abs(vId - 2.0) < 0.5 ? uTintLamp : vec3(1.0);
         if (e > 0.0) c = mix(c, alb, e * mix(0.35, 1.0, uFade));
         else if (e < -2.5) {
           // v8: the globe lamp's opal glass, soft white-warm, fuller at the
           // centre of what you see.
           vec3 vv = normalize(cameraPosition - vPos);
           float face = max(dot(normalize(vNor), vv), 0.0);
-          c = mix(c, alb * vec3(1.42, 1.16, 0.86) * (0.62 + 0.45 * face), on * uLampK);
+          c = mix(c, alb * vec3(1.42, 1.16, 0.86) * (0.62 + 0.45 * face) * tint, on * uLampK);
         } else if (e < -1.5) {
           // v7: the desk lamp's tiered shade, warm white glowing amber from
           // within: brightest where it faces the eye, deeper at the rims.
           vec3 vv = normalize(cameraPosition - vPos);
           float face = max(dot(normalize(vNor), vv), 0.0);
           vec3 glowC = alb * mix(vec3(1.25, 0.42, 0.09), vec3(1.45, 0.84, 0.36), face * face) * (0.5 + 0.45 * face);
-          c = mix(c, glowC, on * uLampK);
-        } else if (e < 0.0) c = mix(c, alb * 1.6, -e * on * uLampK);
+          c = mix(c, glowC * tint, on * uLampK);
+        } else if (e < 0.0) c = mix(c, alb * 1.6 * tint, -e * on * uLampK);
         if (abs(vId - 9.0) < 0.5) {
           c = uPane * mix(0.25, 1.0, uFade);
           if (uCity > 0.0) c = mix(c, c * 0.55 + city(vec2(vPos.z + 1.5, vPos.y)), uCity);
