@@ -39,7 +39,10 @@ export const WINDOW = { z: -1.0, y: 1.6, w: 0.95, h: 1.15 } as const;
 const SUN_DIR = new THREE.Vector3(1, -1.1, -0.2).normalize();
 
 /** Object ids (aId). Books are BOOK + index. */
-export const ID = { room: 0, monitor: 1, lamp: 2, poster: 3, notepad: 4, figure: 5, pane: 9, book: 10 } as const;
+export const ID = { room: 0, monitor: 1, lamp: 2, poster: 3, notepad: 4, figure: 5, whiteboard: 6, pane: 9, book: 10 } as const;
+
+/** The whiteboard of the week, on the back wall above the desk. */
+export const WHITEBOARD = { x: 0.08, y: 1.9, z: BACK + 0.03, w: 0.78, h: 0.5 } as const;
 
 /** Points the camera, cursor and tests use. */
 export const SPOTS = {
@@ -73,6 +76,7 @@ const C = {
   notepad: "#ece8df",
   pen: "#c9a46e",
   sill: "#d9d3c7",
+  board: "#e9e5dc",
 } as const;
 
 type Part = { g: THREE.BufferGeometry; color: string; emit?: number; id?: number };
@@ -188,6 +192,13 @@ function roomParts(): Part[] {
       }),
     );
   }
+  // Whiteboard: a thin frame and the white surface (its text is HTML).
+  const wb = WHITEBOARD;
+  p.push(box(wb.w + 0.04, wb.h + 0.04, 0.02, [wb.x, wb.y, BACK + 0.01], C.chairMetal, { id: ID.whiteboard }));
+  p.push(box(wb.w, wb.h, 0.006, [wb.x, wb.y, BACK + 0.022], C.board, { id: ID.whiteboard, emit: 0.12 }));
+  p.push(box(0.3, 0.012, 0.03, [wb.x + 0.18, wb.y - wb.h / 2 - 0.03, BACK + 0.03], C.chairMetal));
+  p.push(box(0.07, 0.012, 0.014, [wb.x + 0.12, wb.y - wb.h / 2 - 0.018, BACK + 0.035], C.lamp));
+
   // A floor plant to the right of the desk.
   p.push(cyl(0.16, 0.12, 0.34, [1.18, 0.17, -1.72], C.pot, { seg: 14 }));
   for (let i = 0; i < 9; i++) {
