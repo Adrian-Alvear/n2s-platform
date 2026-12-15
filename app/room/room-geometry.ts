@@ -13,10 +13,18 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
  *   aL2 = (win, glow, emit) window light (incl. the sunlit patch), screen
  *                           glow, emissive (>0 constant, <0 follows the lamp)
  *   aId                     which object a vertex belongs to (hover, pane)
+ *   aTex                    surface detail: 0 none, else material * 3 + axis
+ *                           (1 wood, 2 plaster, 3 floor; axis of the face
+ *                           normal, 0 x, 1 y, 2 z), sampled in world space
  *
  * room-material.ts mixes them with uniforms: the time of day sets the sky
  * and window colours, the lamp switch scales its channel, hover lifts one
  * object. One program for the whole room.
+ *
+ * Room v3 ("premium"): a quieter palette with one warm accent, softer lamp
+ * falloff, contact occlusion under everything that stands on something,
+ * texture detail on wood and plaster, and fewer stray props. Off, the room
+ * is v2 exactly.
  *
  * Units are metres. Floor y = 0, back wall z = BACK, left wall x = LEFT.
  */
@@ -24,6 +32,9 @@ export const BACK = -2.1;
 export const LEFT = -2.3;
 const DESK_TOP = 0.75;
 const DESK_Z = -1.72;
+const SHELF_LOW = 1.25;
+const SHELF_HIGH = 1.65;
+const SHELF_Z = BACK + 0.12;
 
 /** The monitor's screen: centre, size (world units) and facing (+z). */
 export const SCREEN = {
@@ -38,7 +49,7 @@ export const WINDOW = { z: -1.0, y: 1.6, w: 0.95, h: 1.15 } as const;
 /** Sunlight through the window, travelling into the room. */
 const SUN_DIR = new THREE.Vector3(1, -1.1, -0.2).normalize();
 
-/** Object ids (aId). Books are BOOK + index. */
+/** Object ids (aId). Books and project objects are BOOK + project index. */
 export const ID = { room: 0, monitor: 1, lamp: 2, poster: 3, notepad: 4, figure: 5, whiteboard: 6, pane: 9, book: 10 } as const;
 
 /** The whiteboard of the week, on the back wall above the desk. */
@@ -50,11 +61,15 @@ export const SPOTS = {
   poster: new THREE.Vector3(0.95, 1.75, BACK + 0.04),
   notepad: new THREE.Vector3(0.5, DESK_TOP + 0.01, DESK_Z + 0.12),
   shelf: new THREE.Vector3(-1.62, 1.38, BACK + 0.12),
+  whiteboard: new THREE.Vector3(WHITEBOARD.x, WHITEBOARD.y, WHITEBOARD.z + 0.02),
 } as const;
+
+export type Look = { premium: boolean };
+const V2: Look = { premium: false };
 
 /** Dark studio palette (app/motion L1): near-black warm, off-white, one
  *  muted accent. Albedos stay close to that range on purpose. */
-const C = {
+const C2 = {
   wall: "#47433c",
   wallLeft: "#403c36",
   floor: "#2a2621",
@@ -77,9 +92,35 @@ const C = {
   pen: "#c9a46e",
   sill: "#d9d3c7",
   board: "#e9e5dc",
-} as const;
+  object: "#d9d3c7",
+  objectDark: "#2b2925",
+  glass: "#cdd3d4",
+};
+type Palette = typeof C2;
+/** v3: warm greys, one accent (the lamp's brass, used sparingly). */
+const C3: Palette = {
+  ...C2,
+  wall: "#4f4b45",
+  wallLeft: "#47433e",
+  floor: "#2a2621",
+  rug: "#35312c",
+  desk: "#5e5244",
+  deskLeg: "#252320",
+  chair: "#2f2d2a",
+  chairMetal: "#77736c",
+  shelf: "#4d453b",
+  books: ["#d9d3c7", "#8f8a80", "#c9a46e", "#bdb7ab", "#6f6a62", "#a7a196", "#cfc9bd"],
+  pot: "#bdb7ab",
+  leaf: "#55554b",
+  frame: "#2b2925",
+  print: "#4a4640",
+  sill: "#77726a",
+  board: "#aca79e",
+  object: "#cfc9bd",
+};
+const palette = (look: Look) => (look.premium ? C3 : C2);
 
-type Part = { g: THREE.BufferGeometry; color: string; emit?: number; id?: number };
+type Part = { g: THREE.BufferGeometry; color: string; emit?: number; id?: number; tex?: number };
 
 function place(g: THREE.BufferGeometry, [x, y, z]: [number, number, number], rot?: [number, number, number]) {
   if (rot) {
@@ -91,12 +132,13 @@ function place(g: THREE.BufferGeometry, [x, y, z]: [number, number, number], rot
   return g;
 }
 
-type Opts = { seg?: [number, number, number]; rot?: [number, number, number]; emit?: number; id?: number };
+type Opts = { seg?: [number, number, number]; rot?: [number, number, number]; emit?: number; id?: number; tex?: number };
 const box = (w: number, h: number, d: number, at: [number, number, number], color: string, o: Opts = {}): Part => ({
   g: place(new THREE.BoxGeometry(w, h, d, ...(o.seg ?? [1, 1, 1])), at, o.rot),
   color,
   emit: o.emit,
   id: o.id,
+  tex: o.tex,
 });
 
 const cyl = (
@@ -123,13 +165,19 @@ function rod(a: THREE.Vector3, b: THREE.Vector3, t: number, color: string, id?: 
   return { g, color, id };
 }
 
-function roomParts(): Part[] {
+/** Texture codes (material; the axis is added at bake time). */
+const WOOD = 1;
+const PLASTER = 2;
+const FLOOR = 3;
+
+function roomParts(look: Look, potX: number): Part[] {
+  const C = palette(look);
   const p: Part[] = [];
   // Shell: floor, back wall, left wall. Subdivided so the baked light pools,
   // the window patch and the corner shadows have vertices to live on.
-  p.push({ g: place(new THREE.PlaneGeometry(6, 6, 32, 32), [0.4, 0, 0.6], [-Math.PI / 2, 0, 0]), color: C.floor });
-  p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 28, 20), [0.4, 2.2, BACK]), color: C.wall });
-  p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 28, 20), [LEFT, 2.2, 0.6], [0, Math.PI / 2, 0]), color: C.wallLeft });
+  p.push({ g: place(new THREE.PlaneGeometry(6, 6, 40, 40), [0.4, 0, 0.6], [-Math.PI / 2, 0, 0]), color: C.floor, tex: FLOOR });
+  p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 36, 26), [0.4, 2.2, BACK]), color: C.wall, tex: PLASTER });
+  p.push({ g: place(new THREE.PlaneGeometry(6, 4.4, 36, 26), [LEFT, 2.2, 0.6], [0, Math.PI / 2, 0]), color: C.wallLeft, tex: PLASTER });
   p.push(box(2.2, 0.012, 1.5, [0.1, 0.006, -0.75], C.rug, { seg: [12, 1, 8] }));
 
   // The window: a pane (coloured by the time of day), a frame, a cross bar
@@ -151,7 +199,7 @@ function roomParts(): Part[] {
   p.push(box(0.16, 0.03, ww + 0.2, [wx + 0.08, wy - wh / 2 - f - 0.015, wz], C.sill));
 
   // Desk: a slab top on four square legs, with a modesty panel.
-  p.push(box(1.7, 0.045, 0.72, [0, DESK_TOP - 0.022, DESK_Z], C.desk, { seg: [16, 1, 8] }));
+  p.push(box(1.7, 0.045, 0.72, [0, DESK_TOP - 0.022, DESK_Z], C.desk, { seg: [24, 1, 12], tex: WOOD }));
   for (const [x, z] of [
     [-0.8, DESK_Z - 0.31],
     [0.8, DESK_Z - 0.31],
@@ -181,40 +229,52 @@ function roomParts(): Part[] {
 
   // Shelf on the back wall, left of the desk (the books are their own meshes).
   const sx = -1.45;
-  for (const y of [1.25, 1.65]) p.push(box(0.8, 0.03, 0.24, [sx, y, BACK + 0.12], C.shelf, { seg: [6, 1, 2] }));
-  p.push(cyl(0.065, 0.05, 0.1, [-1.25, 1.715, BACK + 0.12], C.pot, { seg: 12 }));
+  for (const y of [SHELF_LOW, SHELF_HIGH]) p.push(box(0.8, 0.03, 0.24, [sx, y, SHELF_Z], C.shelf, { seg: [8, 1, 2], tex: WOOD }));
+  // The shelf plant (at the far end when AXA's terminal stands beside the agents).
+  p.push(cyl(0.065, 0.05, 0.1, [potX, 1.715, SHELF_Z], C.pot, { seg: 12 }));
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
     p.push(
-      cyl(0.0, 0.03, 0.2, [-1.25 + Math.cos(a) * 0.03, 1.84, BACK + 0.12 + Math.sin(a) * 0.03], C.leaf, {
+      cyl(0.0, 0.03, 0.2, [potX + Math.cos(a) * 0.03, 1.84, SHELF_Z + Math.sin(a) * 0.03], C.leaf, {
         seg: 5,
         rot: [Math.sin(a) * 0.45, 0, -Math.cos(a) * 0.45],
       }),
     );
   }
-  // Whiteboard: a thin frame and the white surface (its text is HTML).
-  const wb = WHITEBOARD;
-  p.push(box(wb.w + 0.04, wb.h + 0.04, 0.02, [wb.x, wb.y, BACK + 0.01], C.chairMetal, { id: ID.whiteboard }));
-  p.push(box(wb.w, wb.h, 0.006, [wb.x, wb.y, BACK + 0.022], C.board, { id: ID.whiteboard, emit: 0.12 }));
-  p.push(box(0.3, 0.012, 0.03, [wb.x + 0.18, wb.y - wb.h / 2 - 0.03, BACK + 0.03], C.chairMetal));
-  p.push(box(0.07, 0.012, 0.014, [wb.x + 0.12, wb.y - wb.h / 2 - 0.018, BACK + 0.035], C.lamp));
 
-  // A floor plant to the right of the desk.
-  p.push(cyl(0.16, 0.12, 0.34, [1.18, 0.17, -1.72], C.pot, { seg: 14 }));
-  for (let i = 0; i < 9; i++) {
-    const a = (i / 9) * Math.PI * 2;
-    const lean = 0.35 + (i % 3) * 0.12;
-    p.push(
-      cyl(0.0, 0.06, 0.55 + (i % 2) * 0.15, [1.18 + Math.cos(a) * 0.08, 0.6, -1.72 + Math.sin(a) * 0.08], C.leaf, {
-        seg: 5,
-        rot: [Math.sin(a) * lean, 0, -Math.cos(a) * lean],
-      }),
-    );
+  // A floor plant to the right of the desk: a stray prop, gone in v3.
+  if (!look.premium) {
+    p.push(cyl(0.16, 0.12, 0.34, [1.18, 0.17, -1.72], C.pot, { seg: 14 }));
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const lean = 0.35 + (i % 3) * 0.12;
+      p.push(
+        cyl(0.0, 0.06, 0.55 + (i % 2) * 0.15, [1.18 + Math.cos(a) * 0.08, 0.6, -1.72 + Math.sin(a) * 0.08], C.leaf, {
+          seg: 5,
+          rot: [Math.sin(a) * lean, 0, -Math.cos(a) * lean],
+        }),
+      );
+    }
   }
   return p;
 }
 
-function lampParts(): Part[] {
+/** The whiteboard: a thin frame, the white surface (its writing is a
+ *  texture in front of it) and a marker tray. */
+function whiteboardParts(look: Look): Part[] {
+  const C = palette(look);
+  const wb = WHITEBOARD;
+  const id = ID.whiteboard;
+  return [
+    box(wb.w + 0.04, wb.h + 0.04, 0.02, [wb.x, wb.y, BACK + 0.01], C.chairMetal, { id }),
+    box(wb.w, wb.h, 0.006, [wb.x, wb.y, BACK + 0.022], C.board, { id }),
+    box(0.3, 0.012, 0.03, [wb.x + 0.18, wb.y - wb.h / 2 - 0.03, BACK + 0.03], C.chairMetal, { id }),
+    box(0.07, 0.012, 0.014, [wb.x + 0.12, wb.y - wb.h / 2 - 0.018, BACK + 0.035], C.lamp, { id }),
+  ];
+}
+
+function lampParts(look: Look): Part[] {
+  const C = palette(look);
   const id = ID.lamp;
   const base = new THREE.Vector3(-0.66, DESK_TOP + 0.02, DESK_Z - 0.06);
   const elbow = new THREE.Vector3(-0.76, DESK_TOP + 0.4, DESK_Z - 0.04);
@@ -229,7 +289,8 @@ function lampParts(): Part[] {
   ];
 }
 
-function posterParts(): Part[] {
+function posterParts(look: Look): Part[] {
+  const C = palette(look);
   const id = ID.poster;
   // A framed print: plain blocks, no mark.
   return [
@@ -239,7 +300,8 @@ function posterParts(): Part[] {
   ];
 }
 
-function notepadParts(): Part[] {
+function notepadParts(look: Look): Part[] {
+  const C = palette(look);
   const id = ID.notepad;
   return [
     box(0.17, 0.012, 0.23, [0.5, DESK_TOP + 0.006, DESK_Z + 0.12], C.notepad, { rot: [0, -0.25, 0], id }),
@@ -247,7 +309,8 @@ function notepadParts(): Part[] {
   ];
 }
 
-function monitorParts(): Part[] {
+function monitorParts(look: Look): Part[] {
+  const C = palette(look);
   const { center: s, width, height } = SCREEN;
   const id = ID.monitor;
   return [
@@ -261,28 +324,167 @@ function monitorParts(): Part[] {
 
 /** One book per project, upright on the lower shelf. Returns each book's
  *  geometry (baked in place) and its spine centre. */
-function bookParts(count: number) {
+function bookParts(count: number, look: Look) {
+  const C = palette(look);
   const books: { part: Part; spine: THREE.Vector3 }[] = [];
   const t = 0.042;
   const x0 = -1.78;
   for (let i = 0; i < count; i++) {
     const h = 0.2 + ((i * 37) % 7) * 0.011;
     const x = x0 + i * (t + 0.006);
-    const z = BACK + 0.12;
     books.push({
-      part: box(t, h, 0.17, [x, 1.265 + h / 2, z], C.books[i % C.books.length]!, { id: ID.book + i }),
-      spine: new THREE.Vector3(x, 1.265 + h / 2, z + 0.085),
+      part: box(t, h, 0.17, [x, SHELF_LOW + 0.015 + h / 2, SHELF_Z], C.books[i % C.books.length]!, { id: ID.book + i }),
+      spine: new THREE.Vector3(x, SHELF_LOW + 0.015 + h / 2, SHELF_Z + 0.085),
     });
   }
   return books;
 }
+
+// ---------------------------------------------------------------------------
+// Project objects (v3): each project as a thing that is what it does.
+
+/** A flat screen on an object, drawn by the scene as a canvas texture. */
+export type ThingScreen = { center: THREE.Vector3; w: number; h: number; rot: [number, number, number] };
+export type Thing = { slug: string; parts: Part[]; spot: THREE.Vector3; screen?: ThingScreen; glow?: THREE.Vector3 };
+
+const DESK_Y = DESK_TOP + 0.001;
+const LOW_Y = SHELF_LOW + 0.015;
+const HIGH_Y = SHELF_HIGH + 0.015;
+
+/** Launches: a small rocket on a stand. */
+function rocket(id: number, C: Palette): Thing {
+  const x = -1.74;
+  const z = SHELF_Z + 0.02;
+  const y = LOW_Y;
+  const p: Part[] = [
+    cyl(0.045, 0.05, 0.014, [x, y + 0.007, z], C.objectDark, { seg: 16, id }),
+    cyl(0.004, 0.004, 0.05, [x, y + 0.035, z], C.chairMetal, { seg: 6, id }),
+    cyl(0.017, 0.017, 0.15, [x, y + 0.135, z], C.object, { seg: 14, id }),
+    cyl(0.017, 0.017, 0.012, [x, y + 0.16, z], C.lamp, { seg: 14, id }),
+    cyl(0.0, 0.017, 0.055, [x, y + 0.2375, z], C.object, { seg: 14, id }),
+    cyl(0.012, 0.016, 0.016, [x, y + 0.052, z], C.objectDark, { seg: 12, id }),
+  ];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    p.push(box(0.004, 0.045, 0.024, [x + Math.cos(a) * 0.024, y + 0.085, z + Math.sin(a) * 0.024], C.objectDark, { rot: [0, -a, 0], id }));
+  }
+  return { slug: "launches", parts: p, spot: new THREE.Vector3(x, y + 0.14, z) };
+}
+
+/** Family dashboard: a small framed tile display, standing. */
+function tiles(id: number, C: Palette): Thing {
+  const x = -1.5;
+  const z = SHELF_Z;
+  const y = LOW_Y;
+  const lean = -0.14;
+  const p: Part[] = [box(0.17, 0.125, 0.014, [x, y + 0.064, z], C.objectDark, { rot: [lean, 0, 0], id })];
+  const cols = [C.object, C.lamp, "#8f8a80", C.object];
+  for (let i = 0; i < 4; i++) {
+    const cx = x + (i % 2 ? 0.038 : -0.038);
+    const cy = y + 0.064 + (i < 2 ? 0.026 : -0.026);
+    const dz = (cy - (y + 0.064)) * Math.sin(-lean);
+    p.push(box(0.068, 0.044, 0.003, [cx, cy, z + 0.008 + dz], cols[i]!, { rot: [lean, 0, 0], id, emit: 0.35 }));
+  }
+  p.push(box(0.1, 0.008, 0.05, [x, y + 0.004, z - 0.012], C.objectDark, { id }));
+  return { slug: "family-dashboard", parts: p, spot: new THREE.Vector3(x, y + 0.07, z) };
+}
+
+/** Still: a small browser window as a pane of glass on a foot. */
+function browserCard(id: number, C: Palette): Thing {
+  const x = -1.27;
+  const z = SHELF_Z + 0.01;
+  const y = LOW_Y;
+  const w = 0.16;
+  const h = 0.11;
+  const cy = y + 0.016 + h / 2;
+  const p: Part[] = [
+    box(0.09, 0.012, 0.04, [x, y + 0.006, z], C.objectDark, { id }),
+    box(w, h, 0.005, [x, cy, z], C.glass, { id, emit: 0.22 }),
+    box(w, 0.016, 0.006, [x, cy + h / 2 - 0.008, z + 0.001], "#8f9799", { id, emit: 0.2 }),
+    box(0.044, 0.07, 0.006, [x - w / 2 + 0.026, cy - 0.012, z + 0.001], "#b9c1c3", { id, emit: 0.2 }),
+  ];
+  for (let i = 0; i < 3; i++) p.push(box(0.006, 0.006, 0.007, [x - w / 2 + 0.01 + i * 0.009, cy + h / 2 - 0.008, z + 0.002], C.objectDark, { id }));
+  return { slug: "still", parts: p, spot: new THREE.Vector3(x, cy, z) };
+}
+
+/** AXA: a small terminal on the upper shelf, beside the agents. */
+function terminal(id: number, C: Palette): Thing {
+  const x = -1.3;
+  const z = SHELF_Z + 0.01;
+  const y = HIGH_Y;
+  const p: Part[] = [
+    box(0.1, 0.07, 0.06, [x, y + 0.035, z], C.objectDark, { id }),
+    box(0.082, 0.05, 0.003, [x, y + 0.04, z + 0.031], "#1d1b18", { id, emit: 0.9 }),
+    box(0.056, 0.004, 0.003, [x - 0.01, y + 0.054, z + 0.0335], "#e8b878", { id, emit: 0.95 }),
+    box(0.036, 0.004, 0.003, [x - 0.02, y + 0.044, z + 0.0335], "#e8b878", { id, emit: 0.95 }),
+    box(0.046, 0.004, 0.003, [x - 0.015, y + 0.034, z + 0.0335], "#e8b878", { id, emit: 0.95 }),
+    box(0.008, 0.008, 0.003, [x - 0.034, y + 0.024, z + 0.0335], "#e8b878", { id, emit: 1 }),
+  ];
+  return { slug: "axa", parts: p, spot: new THREE.Vector3(x, y + 0.04, z + 0.03), glow: new THREE.Vector3(x, y + 0.04, z + 0.04) };
+}
+
+/** Morning Brief: a phone face up on the desk; its screen is a texture. */
+function phone(id: number, C: Palette): Thing {
+  const x = 0.7;
+  const z = DESK_Z + 0.25;
+  const rotY = -0.35;
+  const p: Part[] = [box(0.075, 0.008, 0.15, [x, DESK_Y + 0.004, z], C.objectDark, { rot: [0, rotY, 0], id })];
+  return {
+    slug: "morning-brief",
+    parts: p,
+    spot: new THREE.Vector3(x, DESK_Y + 0.01, z),
+    screen: { center: new THREE.Vector3(x, DESK_Y + 0.0085, z), w: 0.066, h: 0.14, rot: [-Math.PI / 2, 0, rotY] },
+  };
+}
+
+/** Feed: a tablet on the desk, headline rows on its screen. */
+function tablet(id: number, C: Palette): Thing {
+  const x = -0.7;
+  const z = DESK_Z + 0.27;
+  const rotY = 0.3;
+  const p: Part[] = [box(0.2, 0.008, 0.14, [x, DESK_Y + 0.004, z], C.objectDark, { rot: [0, rotY, 0], id })];
+  return {
+    slug: "feed",
+    parts: p,
+    spot: new THREE.Vector3(x, DESK_Y + 0.01, z),
+    screen: { center: new THREE.Vector3(x, DESK_Y + 0.0085, z), w: 0.186, h: 0.126, rot: [-Math.PI / 2, 0, rotY] },
+  };
+}
+
+/** keyhints: a few loose keycaps by the keyboard, one in the accent. */
+function keycaps(id: number, C: Palette): Thing {
+  const caps: [number, number, number, string][] = [
+    [0.32, DESK_Z + 0.31, 0.3, C.object],
+    [0.355, DESK_Z + 0.34, -0.2, C.lamp],
+    [0.39, DESK_Z + 0.3, 0.7, C.object],
+    [0.345, DESK_Z + 0.275, 1.1, "#8f8a80"],
+  ];
+  const p: Part[] = [];
+  for (const [x, z, r, col] of caps) {
+    p.push(box(0.024, 0.01, 0.024, [x, DESK_Y + 0.005, z], col, { rot: [0, r, 0], id }));
+    p.push(box(0.017, 0.005, 0.017, [x, DESK_Y + 0.0125, z], col, { rot: [0, r, 0], id }));
+  }
+  return { slug: "keyhints", parts: p, spot: new THREE.Vector3(0.355, DESK_Y + 0.01, DESK_Z + 0.31) };
+}
+
+const THINGS: Record<string, (id: number, C: Palette) => Thing> = {
+  launches: rocket,
+  "family-dashboard": tiles,
+  still: browserCard,
+  axa: terminal,
+  "morning-brief": phone,
+  feed: tablet,
+  keyhints: keycaps,
+};
+export const THING_SLUGS = Object.keys(THINGS);
 
 /** Live studio: a tiny desk with a seated worker, one per shelf slot, on
  *  the upper shelf. Each is built at the origin (the scene places it, so a
  *  worker can bob or lean without rebaking); the lamp dot is separate. */
 export const FIGURE_SLOTS = 7;
 export const figureSlot = (i: number) => new THREE.Vector3(-1.8 + i * 0.066, 1.665, BACK + 0.13);
-function figureParts(): Part[] {
+function figureParts(look: Look): Part[] {
+  const C = palette(look);
   const id = ID.figure;
   return [
     box(0.05, 0.004, 0.032, [0, 0.036, -0.02], C.desk, { id }),
@@ -303,20 +505,60 @@ const tmp = { d: new THREE.Vector3(), q: new THREE.Vector3() };
 /** 1 at a surface far from a plane, darker near it; 1 when on the plane. */
 const near = (dist: number, k: number, depth: number) => (dist < 0.004 ? 1 : 1 - depth * Math.exp(-dist * k));
 
+/** Boxes that cast soft contact shadows in v3: [min, max, strength]. */
+type Occluder = [THREE.Vector3, THREE.Vector3, number];
+const ob = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, k = 0.5): Occluder => [
+  new THREE.Vector3(x0, y0, z0),
+  new THREE.Vector3(x1, y1, z1),
+  k,
+];
+const OCCLUDERS: Occluder[] = [
+  // On the desk: monitor foot and panel, keyboard, lamp base, notepad, phone, tablet.
+  ob(-0.07, DESK_TOP, -1.915, 0.17, DESK_TOP + 0.015, -1.755, 0.55),
+  ob(-0.29, 0.92, -1.82, 0.39, 1.35, -1.79, 0.35),
+  ob(-0.16, DESK_TOP, -1.585, 0.26, DESK_TOP + 0.018, -1.455, 0.45),
+  ob(-0.7, DESK_TOP, -1.85, -0.54, DESK_TOP + 0.025, -1.69, 0.5),
+  ob(0.42, DESK_TOP, -1.72, 0.58, DESK_TOP + 0.012, -1.48, 0.35),
+  ob(0.65, DESK_TOP, -1.55, 0.75, DESK_TOP + 0.008, -1.39, 0.3),
+  ob(-0.8, DESK_TOP, -1.52, -0.6, DESK_TOP + 0.008, -1.38, 0.3),
+  // Under the shelves (on the wall) and the desk (on the floor).
+  ob(-1.85, SHELF_LOW - 0.015, BACK, -1.05, SHELF_LOW + 0.015, BACK + 0.24, 0.55),
+  ob(-1.85, SHELF_HIGH - 0.015, BACK, -1.05, SHELF_HIGH + 0.015, BACK + 0.24, 0.55),
+  ob(-0.85, DESK_TOP - 0.05, -2.08, 0.85, DESK_TOP, -1.36, 0.35),
+  // The chair on the floor and the rug, the whiteboard and poster on the wall.
+  ob(-0.32, 0.44, -1.3, 0.22, 0.52, -0.74, 0.45),
+  ob(WHITEBOARD.x - 0.41, WHITEBOARD.y - 0.27, BACK, WHITEBOARD.x + 0.41, WHITEBOARD.y + 0.27, BACK + 0.02, 0.4),
+  ob(0.64, 1.35, BACK, 1.26, 2.15, BACK + 0.025, 0.4),
+];
+const cp = new THREE.Vector3();
+function contact(p: THREE.Vector3) {
+  let ao = 1;
+  for (const [lo, hi, k] of OCCLUDERS) {
+    cp.copy(p).clamp(lo, hi);
+    const d = cp.distanceTo(p);
+    if (d < 0.003) continue; // on the occluder itself
+    ao *= 1 - k * Math.exp(-d * 22);
+  }
+  return ao;
+}
+
 export type Channels = { sky: number; ao: number; lamp: number; win: number; glow: number };
 
 /** The light channels at one vertex. Exported for tests. */
-export function channels(p: THREE.Vector3, n: THREE.Vector3): Channels {
-  const sky = 0.5 + 0.5 * n.y;
+export function channels(p: THREE.Vector3, n: THREE.Vector3, look: Look = V2): Channels {
+  const sky = look.premium ? 0.62 + 0.38 * n.y : 0.5 + 0.5 * n.y;
 
   // Desk lamp: a downward cone, a tight pool on the desk.
   const toLamp = tmp.d.copy(LAMP_BULB).sub(p);
   const dl = toLamp.length();
   toLamp.divideScalar(dl || 1);
-  const cone = THREE.MathUtils.smoothstep(toLamp.y, 0.1, 0.75); // below the bulb
+  const cone = THREE.MathUtils.smoothstep(toLamp.y, look.premium ? 0.0 : 0.1, 0.75); // below the bulb
   const facing = Math.max(0, n.dot(toLamp));
   // A tight pool under the shade, plus a soft spill that warms the walls.
-  const lamp = (facing * cone * cone) / (1 + 7 * dl * dl) + (0.12 * facing) / (1 + 2.5 * dl * dl);
+  // v3: a wider, softer pool and a warmer spill.
+  const lamp = look.premium
+    ? (facing * cone * cone) / (1 + 4 * dl * dl) + (0.24 * (0.3 + 0.7 * facing)) / (1 + 1.6 * dl * dl)
+    : (facing * cone * cone) / (1 + 7 * dl * dl) + (0.12 * facing) / (1 + 2.5 * dl * dl);
 
   // Window: diffuse light from the opening, plus the sunlit patch — trace
   // back along the sun direction to the wall and test the opening.
@@ -338,23 +580,34 @@ export function channels(p: THREE.Vector3, n: THREE.Vector3): Channels {
   const ds = toScreen.length();
   toScreen.divideScalar(ds || 1);
   const front = THREE.MathUtils.smoothstep(-toScreen.z, -0.1, 0.4);
-  const glow = (Math.max(0, n.dot(toScreen)) * front) / (1 + 14 * ds * ds);
+  const glow = (Math.max(0, n.dot(toScreen)) * front) / (1 + (look.premium ? 9 : 14) * ds * ds);
 
   // Occlusion: corners, the floor under the desk, the wall behind it.
-  let ao = near(p.y, 5, 0.4) * near(p.z - BACK, 5, 0.35) * near(p.x - LEFT, 5, 0.35);
+  let ao = look.premium
+    ? near(p.y, 3, 0.45) * near(p.z - BACK, 3, 0.4) * near(p.x - LEFT, 3, 0.4)
+    : near(p.y, 5, 0.4) * near(p.z - BACK, 5, 0.35) * near(p.x - LEFT, 5, 0.35);
   const underDesk =
     p.y < DESK_TOP - 0.03
       ? THREE.MathUtils.smoothstep(0.95 - Math.abs(p.x), 0, 0.25) *
         THREE.MathUtils.smoothstep(0.42 - Math.abs(p.z - DESK_Z), 0, 0.2)
       : 0;
   ao *= 1 - 0.55 * underDesk;
+  if (look.premium) ao *= contact(p);
   return { sky, ao, lamp, win, glow };
 }
 
+/** Which axis a face normal mostly points along. */
+const axisOf = (n: THREE.Vector3) => {
+  const x = Math.abs(n.x);
+  const y = Math.abs(n.y);
+  const z = Math.abs(n.z);
+  return y >= x && y >= z ? 1 : x >= z ? 0 : 2;
+};
+
 const P = new THREE.Vector3();
 const N = new THREE.Vector3();
-function bakeParts(parts: Part[]) {
-  const geoms = parts.map(({ g, color, emit = 0, id = 0 }) => {
+function bakeParts(parts: Part[], look: Look) {
+  const geoms = parts.map(({ g, color, emit = 0, id = 0, tex = 0 }) => {
     const flat = g.index ? g.toNonIndexed() : g;
     if (flat !== g) g.dispose();
     flat.deleteAttribute("uv");
@@ -365,19 +618,22 @@ function bakeParts(parts: Part[]) {
     const l1 = new Float32Array(pos.count * 3);
     const l2 = new Float32Array(pos.count * 3);
     const ids = new Float32Array(pos.count).fill(id);
+    const texs = new Float32Array(pos.count);
     const a = new THREE.Color(color);
     for (let i = 0; i < pos.count; i++) {
       P.fromBufferAttribute(pos, i);
       N.fromBufferAttribute(nor, i);
-      const c = channels(P, N);
+      const c = channels(P, N, look);
       albedo.set([a.r, a.g, a.b], i * 3);
       l1.set([c.sky, c.ao, c.lamp], i * 3);
       l2.set([c.win, c.glow, emit], i * 3);
+      texs[i] = tex ? tex * 3 + axisOf(N) : 0;
     }
     flat.setAttribute("albedo", new THREE.BufferAttribute(albedo, 3));
     flat.setAttribute("aL1", new THREE.BufferAttribute(l1, 3));
     flat.setAttribute("aL2", new THREE.BufferAttribute(l2, 3));
     flat.setAttribute("aId", new THREE.BufferAttribute(ids, 1));
+    flat.setAttribute("aTex", new THREE.BufferAttribute(texs, 1));
     flat.deleteAttribute("normal");
     return flat;
   });
@@ -388,28 +644,45 @@ function bakeParts(parts: Part[]) {
   return merged;
 }
 
-/** Every mesh's geometry, built once. */
-export function buildRoom(bookCount: number) {
-  const books = bookParts(bookCount);
+/** Every mesh's geometry, built once per look. Project objects are keyed by
+ *  the slugs given, in that order (their ids are BOOK + index). */
+export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = []) {
+  const C = palette(look);
+  const books = bookParts(bookCount, look);
+  const things = slugs.flatMap((slug, i) => {
+    const make = THINGS[slug];
+    if (!make) return [];
+    const t = make(ID.book + i, C);
+    return [{ slug, index: i, geometry: bakeParts(t.parts, look), spot: t.spot, screen: t.screen, glow: t.glow }];
+  });
   return {
-    room: bakeParts(roomParts()),
-    monitor: bakeParts(monitorParts()),
-    lamp: bakeParts(lampParts()),
-    poster: bakeParts(posterParts()),
-    notepad: bakeParts(notepadParts()),
-    books: books.map((b) => ({ geometry: bakeParts([b.part]), spine: b.spine })),
-    figure: bakeFigure(),
+    room: bakeParts(roomParts(look, things.length ? -1.12 : -1.25), look),
+    whiteboard: bakeParts(whiteboardParts(look), look),
+    monitor: bakeParts(monitorParts(look), look),
+    lamp: bakeParts(lampParts(look), look),
+    poster: bakeParts(posterParts(look), look),
+    notepad: bakeParts(notepadParts(look), look),
+    books: books.map((b) => ({ geometry: bakeParts([b.part], look), spine: b.spine })),
+    things,
+    figure: bakeFigure(look),
   };
 }
+export type RoomGeometry = ReturnType<typeof buildRoom>;
 
 /** Baked where the middle slot stands (so it is lit like the shelf), then
  *  moved back to the origin for the scene to place per slot. */
-function bakeFigure() {
+function bakeFigure(look: Look) {
   const at = figureSlot(Math.floor(FIGURE_SLOTS / 2));
-  const parts = figureParts();
+  const parts = figureParts(look);
   parts.forEach((p) => p.g.translate(at.x, at.y, at.z));
-  const g = bakeParts(parts);
+  const g = bakeParts(parts, look);
   g.translate(-at.x, -at.y, -at.z);
   g.computeBoundingSphere();
   return g;
+}
+
+export function disposeRoom(g: RoomGeometry) {
+  for (const x of [g.room, g.whiteboard, g.monitor, g.lamp, g.poster, g.notepad, g.figure]) x.dispose();
+  g.books.forEach((b) => b.geometry.dispose());
+  g.things.forEach((t) => t.geometry.dispose());
 }

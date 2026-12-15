@@ -73,3 +73,73 @@ describe("live studio adapter", () => {
     expect(slotStates({ working: 2, waiting: 1, done: 9 }, 5)).toEqual(["working", "working", "waiting", "done", "done"]);
   });
 });
+
+describe("/room v3", () => {
+  it("bakes a project object for every public project, with detail codes, in both looks", async () => {
+    const { PROJECTS } = await import("@/app/motion/projects");
+    const { THING_SLUGS } = await import("@/app/room/room-geometry");
+    const slugs = PROJECTS.map((p) => p.slug);
+    expect([...THING_SLUGS].sort()).toEqual([...slugs].sort());
+    for (const premium of [false, true]) {
+      const g = buildRoom(slugs.length, { premium }, slugs);
+      expect(g.things.map((t) => t.slug)).toEqual(slugs);
+      for (const geo of [g.room, g.whiteboard, ...g.things.map((t) => t.geometry)]) {
+        for (const k of ["aL1", "aL2", "aTex"]) {
+          expect((geo.attributes[k]!.array as Float32Array).every(Number.isFinite)).toBe(true);
+        }
+      }
+      // Wood and plaster are marked for detail.
+      expect((g.room.attributes.aTex!.array as Float32Array).some((v) => v > 0)).toBe(true);
+    }
+  });
+
+  it("drops the floor plant in the premium look and darkens contact points", () => {
+    const v2 = buildRoom(7, { premium: false });
+    const v3 = buildRoom(7, { premium: true });
+    expect(v3.room.attributes.position!.count).toBeLessThan(v2.room.attributes.position!.count);
+    const up = new THREE.Vector3(0, 1, 0);
+    // Desk top right beside the keyboard vs. an open patch of desk.
+    const byKeyboard = channels(new THREE.Vector3(0.05, 0.751, -1.44), up, { premium: true }).ao;
+    const open = channels(new THREE.Vector3(0.05, 0.751, -1.38), up, { premium: true }).ao;
+    expect(byKeyboard).toBeLessThan(open);
+  });
+
+  it("writes only real site copy on the whiteboard", async () => {
+    const { SERVICES } = await import("@/lib/site");
+    const { WORK } = await import("@/lib/work-data");
+    const { boardLines } = await import("@/app/room/unlock");
+    const board = boardLines((await import("@/app/room/whiteboard.json")).default);
+    const real = new Set([...SERVICES.map((s) => s.title), ...WORK.map((w) => w.title)]);
+    expect(board.items.length).toBeGreaterThan(0);
+    for (const item of board.items) expect(real.has(item)).toBe(true);
+  });
+
+  it("unlocks on 'studio' and the Konami code, and nothing else", async () => {
+    const { unlockMatcher } = await import("@/app/room/unlock");
+    const feed = (keys: string[]) => {
+      const m = unlockMatcher();
+      return keys.map(m).some(Boolean);
+    };
+    expect(feed([..."studio"])).toBe(true);
+    expect(feed([..."STUDIO"])).toBe(true);
+    expect(feed(["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"])).toBe(true);
+    expect(feed([..."studi", "x", "o"])).toBe(false);
+  });
+
+  it("walks the monitor's site: home, the projects, About, Contact", async () => {
+    const { pageOrder } = await import("@/app/room/screen-site");
+    expect(pageOrder([{ slug: "a" }, { slug: "b" }])).toEqual(["home", "a", "b", "about", "contact"]);
+  });
+
+  it("runs the entrance dark → lamp → room, and knows night from day", async () => {
+    const { fadeIntro, INTRO_SECONDS, lampIntro } = await import("@/app/room/intro");
+    const { nightAt } = await import("@/app/room/room-material");
+    expect(lampIntro(0.2)).toBe(0);
+    expect(lampIntro(1.2)).toBe(1);
+    expect(fadeIntro(0)).toBeLessThan(0.1);
+    expect(fadeIntro(INTRO_SECONDS)).toBe(1);
+    expect(nightAt(23)).toBe(1);
+    expect(nightAt(12)).toBe(0);
+    expect(nightAt(19)).toBeGreaterThan(0);
+  });
+});

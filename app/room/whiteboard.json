@@ -1,5 +1,5 @@
 {
-  "_note": "Edit me: the whiteboard on /room reads this file. Short lines; at most 5 are shown.",
-  "title": "This week",
-  "items": ["[this week]", "[this week]", "[this week]"]
+  "_note": "Edit me: the whiteboard on /room reads this file. Use only real site copy (the test checks items against SERVICES in lib/site.ts and the project titles). Short lines; at most 5 are shown.",
+  "title": "Focus",
+  "items": ["Consultation", "AI development", "Applications", "Ideation"]
 }

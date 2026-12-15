@@ -75,22 +75,89 @@ export const clonePalette = (p: Palette): Palette => ({
   clear: p.clear.clone(),
 });
 
-const LAMP = new THREE.Color("#f2cf96");
+/** The lamp's light: the usual warm white, and the easter egg's ember. */
+export const LAMP_COLORS = { warm: new THREE.Color("#f2cf96"), ember: new THREE.Color("#f4a165") } as const;
+export const HALO_COLORS = { warm: new THREE.Color("#ffd9a0"), ember: new THREE.Color("#ffb07a") } as const;
+
+/** How much of the night is in the window: 1 at night, 0 by day. */
+export function nightAt(hour: number) {
+  const h = ((hour % 24) + 24) % 24;
+  if (h >= 8.5 && h <= 16.5) return 0;
+  if (h < 5 || h >= 20) return 1;
+  if (h < 8.5) return 1 - THREE.MathUtils.smoothstep(h, 5, 7.5);
+  return THREE.MathUtils.smoothstep(h, 17.5, 20);
+}
+
+export type LightOpts = { lampOn: boolean; mood: boolean; ember?: boolean; night?: number; city?: boolean };
 
 /** Write palette + switches into the room material's uniforms. */
-export function applyLighting(
-  m: THREE.ShaderMaterial,
-  p: Palette,
-  opts: { lampOn: boolean; mood: boolean },
-) {
+export function applyLighting(m: THREE.ShaderMaterial, p: Palette, opts: LightOpts) {
   const u = m.uniforms;
   const lift = opts.mood ? 1.4 : 1;
   (u.uSky!.value as THREE.Color).copy(p.sky).multiplyScalar(lift);
   (u.uGround!.value as THREE.Color).copy(p.ground).multiplyScalar(lift);
   (u.uWin!.value as THREE.Color).copy(p.win);
   (u.uPane!.value as THREE.Color).copy(p.pane);
-  (u.uLamp!.value as THREE.Color).copy(LAMP).multiplyScalar(opts.mood ? 3.6 : 2.4);
+  (u.uLamp!.value as THREE.Color).copy(opts.ember ? LAMP_COLORS.ember : LAMP_COLORS.warm).multiplyScalar(opts.mood ? 3.6 : 2.4);
   u.uLampOn!.value = opts.lampOn ? 1 : 0;
+  u.uCity!.value = opts.city ? (opts.night ?? 0) : 0;
+}
+
+/** The light the shader would give a surface with these channels, without
+ *  its albedo: for the few things drawn with their own material (the
+ *  whiteboard's writing), so they sit in the same light. */
+export function lightOf(
+  m: THREE.ShaderMaterial,
+  c: { sky: number; ao: number; lamp: number; win: number; glow: number },
+  out: THREE.Color,
+) {
+  const u = m.uniforms;
+  const fade = u.uFade!.value as number;
+  out.copy(u.uGround!.value as THREE.Color).lerp(u.uSky!.value as THREE.Color, c.sky);
+  out.add(tmpC.copy(u.uWin!.value as THREE.Color).multiplyScalar(c.win));
+  out.add(tmpC.copy(u.uGlow!.value as THREE.Color).multiplyScalar(c.glow));
+  out.multiplyScalar(fade);
+  const lamp = (u.uLampOn!.value as number) * (u.uLampK!.value as number) * c.lamp;
+  out.add(tmpC.copy(u.uLamp!.value as THREE.Color).multiplyScalar(lamp));
+  return out.multiplyScalar(c.ao);
+}
+const tmpC = new THREE.Color();
+
+/** A texture used only for surface detail; a flat grey until it loads. */
+function detailTexture() {
+  const t = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1);
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Load a detail map into a placeholder (no recompile: same sampler) and
+ *  measure its mean, so the detail darkens and lightens around 1. */
+export function loadDetail(m: THREE.ShaderMaterial, key: "uWood" | "uPlaster", url: string) {
+  return new Promise<void>((resolve) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 16;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0, 16, 16);
+      const d = g.getImageData(0, 0, 16, 16).data;
+      let sum = 0;
+      for (let i = 0; i < d.length; i += 4) sum += d[i]!;
+      const t = new THREE.Texture(img);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.NoColorSpace;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+      const old = m.uniforms[key]!.value as THREE.Texture;
+      m.uniforms[key]!.value = t;
+      m.uniforms[`${key}Mean`]!.value = Math.max(0.05, sum / (d.length / 4) / 255);
+      old.dispose();
+      resolve();
+    };
+    img.onerror = () => resolve();
+    img.src = url;
+  });
 }
 
 export function roomMaterial() {
@@ -104,35 +171,80 @@ export function roomMaterial() {
       uPane: { value: new THREE.Color() },
       uLampOn: { value: 1 },
       uHover: { value: -1 },
+      /** The entrance: ambient light (0 dark → 1) and the lamp (0 → 1). */
+      uFade: { value: 1 },
+      uLampK: { value: 1 },
+      /** City lights in the window, by night (0 off). */
+      uCity: { value: 0 },
+      /** Surface detail strength (0 off). */
+      uDetail: { value: 0 },
+      uWood: { value: detailTexture() },
+      uPlaster: { value: detailTexture() },
+      uWoodMean: { value: 0.5 },
+      uPlasterMean: { value: 0.5 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 albedo;
       attribute vec3 aL1;
       attribute vec3 aL2;
       attribute float aId;
+      attribute float aTex;
       varying vec3 vAlb;
       varying vec3 vL1;
       varying vec3 vL2;
       varying float vId;
+      varying float vTex;
+      varying vec3 vPos;
       void main() {
-        vAlb = albedo; vL1 = aL1; vL2 = aL2; vId = aId;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vAlb = albedo; vL1 = aL1; vL2 = aL2; vId = aId; vTex = aTex;
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vPos = w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uSky, uGround, uWin, uLamp, uGlow, uPane;
-      uniform float uLampOn, uHover;
+      uniform float uLampOn, uHover, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean;
+      uniform sampler2D uWood, uPlaster;
       varying vec3 vAlb;
       varying vec3 vL1;
       varying vec3 vL2;
       varying float vId;
+      varying float vTex;
+      varying vec3 vPos;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      // A far skyline with a few lit windows, in the pane's (z, y) plane.
+      vec3 city(vec2 q) {
+        float col = floor(q.x * 14.0);
+        float h = 1.02 + hash(vec2(col, 3.0)) * 0.28 + step(0.8, hash(vec2(col, 9.0))) * 0.12;
+        if (q.y > h) return vec3(0.0);
+        vec2 cell = floor(q * vec2(70.0, 55.0));
+        vec2 f = fract(q * vec2(70.0, 55.0));
+        float lit = step(0.86, hash(cell)) * step(0.25, f.x) * step(f.x, 0.75) * step(0.3, f.y) * step(f.y, 0.7);
+        return vec3(0.010, 0.012, 0.018) + vec3(1.0, 0.78, 0.5) * lit * (0.35 + 0.5 * hash(cell + 7.0));
+      }
       void main() {
-        vec3 L = mix(uGround, uSky, vL1.x) + uWin * vL2.x + uLamp * (uLampOn * vL1.z) + uGlow * vL2.y;
-        vec3 c = vAlb * L * vL1.y;
+        vec3 alb = vAlb;
+        if (vTex > 0.5 && uDetail > 0.0) {
+          float mat = floor(vTex / 3.0 + 0.01);
+          float axis = vTex - mat * 3.0;
+          vec2 uv = axis < 0.5 ? vPos.zy : axis < 1.5 ? vPos.xz : vPos.xy;
+          float d;
+          if (mat < 1.5) d = texture2D(uWood, uv * vec2(1.1, 3.2)).r / uWoodMean;
+          else if (mat < 2.5) d = texture2D(uPlaster, uv * 0.7).r / uPlasterMean;
+          else d = texture2D(uWood, uv.yx * vec2(0.9, 0.35)).r / uWoodMean;
+          float k = mat < 1.5 ? 0.55 : mat < 2.5 ? 0.35 : 0.4;
+          alb *= mix(1.0, clamp(d, 0.4, 1.6), k * uDetail);
+        }
+        vec3 L = (mix(uGround, uSky, vL1.x) + uWin * vL2.x + uGlow * vL2.y) * uFade + uLamp * (uLampOn * uLampK * vL1.z);
+        vec3 c = alb * L * vL1.y;
         float e = vL2.z;
-        if (e > 0.0) c = mix(c, vAlb, e);
-        else if (e < 0.0) c = mix(c, vAlb * 1.6, -e * uLampOn);
-        if (abs(vId - 9.0) < 0.5) c = uPane;
+        if (e > 0.0) c = mix(c, alb, e * mix(0.35, 1.0, uFade));
+        else if (e < 0.0) c = mix(c, alb * 1.6, -e * uLampOn * uLampK);
+        if (abs(vId - 9.0) < 0.5) {
+          c = uPane * mix(0.25, 1.0, uFade);
+          if (uCity > 0.0) c = mix(c, c * 0.55 + city(vec2(vPos.z + 1.5, vPos.y)), uCity);
+        }
         if (uHover >= 0.0 && abs(vId - uHover) < 0.5) c = c * 1.5 + vec3(0.03, 0.025, 0.018);
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
@@ -153,7 +265,7 @@ const glowVertex = /* glsl */ `
 /** A soft radial disc (the halo around the bulb, the pool on the desk). */
 export function haloMaterial() {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color("#ffd9a0") }, uOpacity: { value: 1 } },
+    uniforms: { uColor: { value: HALO_COLORS.warm.clone() }, uOpacity: { value: 1 } },
     vertexShader: glowVertex,
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;

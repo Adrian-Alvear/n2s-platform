@@ -4,6 +4,8 @@ import { SITE } from "@/lib/site";
 import { grotesk } from "../motion/fonts";
 import { PROJECTS } from "../motion/projects";
 import { RoomEntry } from "./room-entry";
+import { boardLines } from "./unlock";
+import whiteboard from "./whiteboard.json";
 import "./room.css";
 
 /**
@@ -18,7 +20,9 @@ export const metadata: Metadata = {
 };
 
 export default function RoomPage() {
-  const projects = PROJECTS.map(({ slug, title, summary }) => ({ slug, title, summary }));
+  const projects = PROJECTS;
+  // The whiteboard: the studio line, verbatim, and the focus from whiteboard.json.
+  const board = { line: SITE.positioning, ...boardLines(whiteboard) };
   // About and Contact panels: only what lib/about.ts and lib/site.ts hold.
   const about = {
     name: ABOUT.name,
@@ -31,7 +35,7 @@ export default function RoomPage() {
   };
   return (
     <main className={`room-page ${grotesk.variable}`}>
-      <RoomEntry projects={projects} about={about} />
+      <RoomEntry projects={projects} about={about} board={board} />
     </main>
   );
 }
