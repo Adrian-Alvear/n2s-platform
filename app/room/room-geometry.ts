@@ -71,6 +71,7 @@ export const ID = {
   pendants: 33,
   floorLamp: 34,
   track: 35,
+  led: 36,
 } as const;
 
 /**
@@ -85,14 +86,19 @@ export const ID = {
  */
 export const CEILING = 2.45;
 /** The floor lamp, in the back-left corner between the shelves and the window. */
-export const FLOOR_LAMP = { x: -2.05, z: -1.86, shade: 1.46 } as const;
-export const FLOOR_LAMP_BULB = new THREE.Vector3(FLOOR_LAMP.x, FLOOR_LAMP.shade, FLOOR_LAMP.z);
-/** The Edison pendants: bulb centres, over the night table, at three heights. */
+/** v6: a mushroom floor lamp (amber opal glass dome) in the back-left
+ *  corner, clear of the shelves; `shade` is the dome's rim height. */
+export const FLOOR_LAMP = { x: -2.12, z: -0.05, shade: 1.36, r: 0.17 } as const;
+export const FLOOR_LAMP_BULB = new THREE.Vector3(FLOOR_LAMP.x, FLOOR_LAMP.shade + 0.05, FLOOR_LAMP.z);
+/** The Edison pendants: bulb centres, by the window (v6), at three heights. */
 export const PENDANTS = [
-  new THREE.Vector3(1.04, 1.5, -1.58),
-  new THREE.Vector3(1.27, 1.3, -1.72),
-  new THREE.Vector3(1.5, 1.6, -1.6),
+  new THREE.Vector3(-1.9, 1.66, -1.2),
+  new THREE.Vector3(-1.7, 1.44, -0.96),
+  new THREE.Vector3(-1.94, 1.82, -0.72),
 ] as const;
+/** v6: an LED strip on the desk's back edge, washing the wall behind the
+ *  monitor in a slow, muted colour drift. */
+export const LED = { x0: -0.78, x1: 0.78, y: 0.757, z: -2.083 } as const;
 /** The track: a bar on the ceiling; each spot's head and what it aims at. */
 export const TRACK_Z = -1.62;
 export const TRACK_SPOTS = [
@@ -126,7 +132,7 @@ export const SPOTS = {
   notepad: new THREE.Vector3(0.5, DESK_TOP + 0.01, DESK_Z + 0.12),
   shelf: new THREE.Vector3(-1.62, 1.38, BACK + 0.12),
   whiteboard: new THREE.Vector3(WHITEBOARD.x, WHITEBOARD.y, WHITEBOARD.z + 0.02),
-  chair: new THREE.Vector3(-0.05, 0.75, -0.9),
+  chair: new THREE.Vector3(0.12, 0.74, -0.84), // the back
   blind: new THREE.Vector3(LEFT + 0.04, WINDOW.y + 0.3, WINDOW.z),
   switch: SWITCH_AT.clone().add(new THREE.Vector3(0, 0, 0.01)),
   record: RECORD_AT.clone(),
@@ -135,6 +141,7 @@ export const SPOTS = {
   pendants: PENDANTS[1].clone(),
   floorLamp: FLOOR_LAMP_BULB.clone().add(new THREE.Vector3(0, 0.05, 0)),
   track: TRACK_SPOTS[1].at.clone(),
+  led: new THREE.Vector3(0.6, LED.y + 0.04, LED.z + 0.01),
 } as const;
 
 export type Look = { premium: boolean; warm?: boolean };
@@ -392,17 +399,33 @@ function pendantParts(): Part[] {
 
 /** The floor lamp: a round base, a slim brass pole, a tall fabric drum
  *  that glows when it is on. */
-function floorLampParts(look: Look): Part[] {
-  const C = palette(look);
+/** The mushroom lamp (v6): a round black base, a thin dark pole, a large
+ *  dome of amber opal glass — bright orange-yellow at the crown, darker and
+ *  smoked toward the rim — and a small finial on top. The glass glows with
+ *  the switch. */
+function floorLampParts(): Part[] {
   const id = ID.floorLamp;
-  const { x, z, shade } = FLOOR_LAMP;
+  const { x, z, shade, r } = FLOOR_LAMP;
+  const dome = (t0: number, t1: number, color: string, emit: number): Part => {
+    const g = new THREE.SphereGeometry(r, 22, 5, 0, Math.PI * 2, t0, t1 - t0);
+    g.scale(1, 0.92, 1);
+    return { g: place(g, [x, shade, z]), color, emit, id };
+  };
   return [
-    cyl(0.13, 0.14, 0.022, [x, 0.011, z], "#1d1b18", { seg: 18, id }),
-    cyl(0.011, 0.011, shade - 0.04, [x, (shade - 0.04) / 2, z], C.lamp, { seg: 8, id }),
-    cyl(0.15, 0.185, 0.3, [x, shade + 0.02, z], "#c99f6c", { seg: 22, emit: -0.72, id }),
-    cyl(0.152, 0.152, 0.012, [x, shade + 0.17, z], "#a9875e", { seg: 22, emit: -0.5, id }),
-    cyl(0.187, 0.187, 0.012, [x, shade - 0.13, z], "#a9875e", { seg: 22, emit: -0.5, id }),
+    cyl(0.12, 0.13, 0.02, [x, 0.01, z], "#141312", { seg: 20, id }),
+    cyl(0.008, 0.008, shade + 0.1, [x, (shade + 0.1) / 2, z], "#26262a", { seg: 8, id }),
+    dome(0, 0.55, "#ffc066", -0.95),
+    dome(0.55, 1.05, "#f0912e", -0.85),
+    dome(1.05, 1.42, "#b65d1c", -0.6),
+    dome(1.42, Math.PI / 2, "#4a2a14", -0.25),
+    cyl(r * 1.002, r * 1.002, 0.012, [x, shade + 0.004, z], "#2b1a0e", { seg: 22, id }),
+    cyl(0.012, 0.018, 0.035, [x, shade + r * 0.92 + 0.015, z], "#1a1a1c", { seg: 10, id }),
   ];
+}
+
+/** The LED strip: a thin diffuser line on the desk's back edge. */
+function ledParts(): Part[] {
+  return [box(LED.x1 - LED.x0, 0.008, 0.012, [(LED.x0 + LED.x1) / 2, LED.y, LED.z], "#f2e6ff", { id: ID.led })];
 }
 
 /** The track: a black bar on the ceiling; three small black spot heads,
@@ -463,24 +486,85 @@ function lampParts(look: Look): Part[] {
 /** The chair, turned toward the desk: seat, back, post and a star base.
  *  Baked in place, moved to the origin (it spins about its post). */
 function chairParts(look: Look): Part[] {
-  const C = palette(look);
-  const p: Part[] = [];
-  const chair = CHAIR_AT;
+  // v6: a modern ergonomic office chair, low-poly but refined, in matte
+  // black and graphite: a five-star base on casters, a gas lift, a padded
+  // seat with a waterfall edge, armrests, a curved mesh back in a frame and
+  // (round 2) no headrest: a low, slim mid-back, the whole chair at 88 %,
+  // so the desk, its lamp and the monitor read clearly from the wide view.
+  // Built facing the desk (-z local), then turned and set at the chair's
+  // spot; the scene spins it about the post.
   const id = ID.chair;
+  const black = "#19191b";
+  const graphite = "#2b2b2f";
+  const mesh = look.warm ? "#38363a" : palette(look).chair;
+  const metal = "#4a4a50";
   const turn = 0.75;
-  const at = (dx: number, y: number, dz: number): [number, number, number] => {
-    const s = Math.sin(turn);
-    const c = Math.cos(turn);
-    return [chair.x + dx * c + dz * s, y, chair.z - dx * s + dz * c];
+  const S = 0.88;
+  const p: Part[] = [];
+  const put = (g: THREE.BufferGeometry, color: string, [x, y, z]: [number, number, number], rot?: [number, number, number]) => {
+    if (rot) {
+      g.rotateX(rot[0]);
+      g.rotateY(rot[1]);
+      g.rotateZ(rot[2]);
+    }
+    g.scale(S, S, S);
+    g.translate(x * S, y * S, z * S);
+    g.rotateY(turn);
+    g.translate(CHAIR_AT.x, 0, CHAIR_AT.z);
+    p.push({ g, color, id });
   };
-  p.push(box(0.5, 0.07, 0.48, at(0, 0.48, 0), C.chair, { rot: [0, turn, 0], seg: [3, 1, 3], id }));
-  p.push(box(0.46, 0.4, 0.06, at(0, 0.76, 0.25), C.chair, { rot: [-0.12, turn, 0], seg: [3, 3, 1], id }));
-  p.push(cyl(0.025, 0.025, 0.4, at(0, 0.25, 0), C.chairMetal, { seg: 8, id }));
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    p.push(box(0.3, 0.03, 0.04, at(Math.cos(a) * 0.15, 0.05, Math.sin(a) * 0.15), C.chairMetal, { rot: [0, -a + turn, 0], id }));
-  }
+  const B = (w: number, h: number, d: number, at: [number, number, number], color: string, rot?: [number, number, number]) =>
+    put(new THREE.BoxGeometry(w, h, d), color, at, rot);
+  const Y = (rt: number, rb: number, h: number, at: [number, number, number], color: string, seg = 10, rot?: [number, number, number]) =>
+    put(new THREE.CylinderGeometry(rt, rb, h, seg), color, at, rot);
 
+  // Base: a hub, five legs dipping to the casters.
+  Y(0.05, 0.055, 0.05, [0, 0.09, 0], black, 12);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.2;
+    const cx = Math.cos(a);
+    const cz = Math.sin(a);
+    B(0.3, 0.028, 0.045, [cx * 0.16, 0.075, cz * 0.16], black, [0, -a, -0.08]);
+    Y(0.01, 0.01, 0.03, [cx * 0.3, 0.05, cz * 0.3], metal, 6);
+    Y(0.026, 0.026, 0.028, [cx * 0.3, 0.026, cz * 0.3], graphite, 10, [Math.PI / 2, -a + Math.PI / 2, 0]);
+  }
+  // Gas lift: a dark chrome post in a black sleeve; the mechanism under the seat.
+  Y(0.02, 0.02, 0.3, [0, 0.26, 0], metal, 10);
+  Y(0.032, 0.036, 0.13, [0, 0.17, 0], black, 12);
+  B(0.24, 0.04, 0.24, [0, 0.415, 0.01], black);
+  // Seat: a padded cushion with a rounded waterfall front.
+  B(0.5, 0.075, 0.46, [0, 0.47, 0.01], graphite);
+  B(0.46, 0.01, 0.42, [0, 0.511, 0.01], mesh);
+  Y(0.038, 0.038, 0.5, [0, 0.468, -0.22], graphite, 10, [0, 0, Math.PI / 2]);
+  // Armrests: a post from under the seat, a soft pad.
+  for (const sx of [-1, 1]) {
+    B(0.03, 0.2, 0.05, [sx * 0.265, 0.56, 0.06], black);
+    B(0.045, 0.02, 0.1, [sx * 0.24, 0.45, 0.06], black);
+    B(0.075, 0.03, 0.25, [sx * 0.265, 0.675, 0.02], graphite);
+  }
+  // The spine: from behind the seat up to the back.
+  B(0.07, 0.26, 0.035, [0, 0.56, 0.27], black, [-0.22, 0, 0]);
+  // The back: a gentle arc of mesh panels in a black frame, leaning back.
+  const R = 0.6;
+  const n = 5;
+  const span = 0.68;
+  const lean = -0.12;
+  const backY = 0.8;
+  const backZ = 0.31;
+  const arc = (a: number, r = R): [number, number] => [Math.sin(a) * r, backZ - r * (1 - Math.cos(a))];
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n - 0.5) * span;
+    const [x, z] = arc(a);
+    const w = (span / n) * R + 0.004;
+    B(w, 0.38, 0.012, [x, backY, z], mesh, [lean, a, 0]);
+    B(w, 0.026, 0.028, [x, backY + 0.2, z + 0.024], black, [lean, a, 0]);
+    B(w, 0.026, 0.028, [x, backY - 0.2, z - 0.024], black, [lean, a, 0]);
+  }
+  for (const sx of [-1, 1]) {
+    const a = sx * span * 0.5;
+    const [x, z] = arc(a);
+    B(0.026, 0.43, 0.028, [x, backY, z], black, [lean, a, 0]);
+  }
   return p;
 }
 
@@ -931,7 +1015,9 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
     return [{ slug, index: i, geometry: bakeParts(t.parts, look), spot: t.spot, screen: t.screen, glow: t.glow }];
   });
   return {
-    room: bakeParts(roomParts(look, things.length ? -1.12 : -1.25, things.length > 0), look),
+    // v6 perf: the LED strip is baked into the room (one draw call less);
+    // its colour comes from the shader by id, so it needs no mesh of its own.
+    room: bakeParts([...roomParts(look, things.length ? -1.12 : -1.25, things.length > 0), ...(look.warm ? ledParts() : [])], look),
     chair: bakeAt(chairParts(look), look, CHAIR_AT),
     blind: bakeAt(blindParts(look), look, new THREE.Vector3(0, BLIND_TOP, 0)),
     drawer: bakeParts(drawerParts(look), look),
@@ -947,7 +1033,11 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
     things,
     figure: bakeFigure(look),
     practical: look.warm
-      ? { pendants: bakeParts(pendantParts(), look), floorLamp: bakeParts(floorLampParts(look), look), track: bakeParts(trackParts(), look) }
+      ? {
+          pendants: bakeParts(pendantParts(), look),
+          floorLamp: bakeParts(floorLampParts(), look),
+          track: bakeParts(trackParts(), look),
+        }
       : null,
   };
 }

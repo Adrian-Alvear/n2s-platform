@@ -163,7 +163,7 @@ export function loadDetail(m: THREE.ShaderMaterial, key: "uWood" | "uPlaster", u
 /** v5: the practical lights' colours, all near 2700 K. */
 export const PRACTICAL = {
   pendant: new THREE.Color("#ff9a45").multiplyScalar(0.9),
-  floor: new THREE.Color("#ffb66c").multiplyScalar(2.2),
+  floor: new THREE.Color("#ff9e45").multiplyScalar(2.0),
   track: new THREE.Color("#ffc58a").multiplyScalar(2.4),
 } as const;
 
@@ -222,10 +222,14 @@ export function roomMaterial() {
       uFloorP: { value: new THREE.Vector3() },
       uFloorC: { value: PRACTICAL.floor.clone() },
       uFloorOn: { value: 1 },
+      uRich: { value: 1 },
       uTrackP: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       uTrackD: { value: [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0)] },
       uTrackC: { value: PRACTICAL.track.clone() },
       uTrackOn: { value: 1 },
+      /** v6: the LED strip behind the monitor (colour drifts from script). */
+      uLed: { value: new THREE.Color("#d9a67a") },
+      uLedOn: { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 albedo;
@@ -253,7 +257,8 @@ export function roomMaterial() {
     fragmentShader: /* glsl */ `
       uniform vec3 uSky, uGround, uWin, uLamp, uGlow, uPane, uSide;
       uniform float uLampOn, uHover, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean, uSideOn, uRoomL, uBlind;
-      uniform float uWarm, uAmb, uSheen, uPendOn, uFloorOn, uTrackOn;
+      uniform float uWarm, uAmb, uSheen, uPendOn, uFloorOn, uTrackOn, uLedOn, uRich;
+      uniform vec3 uLed;
       uniform vec3 uPend[3], uTrackP[3], uTrackD[3], uFloorP, uPendC, uFloorC, uTrackC;
       varying vec3 vNor;
       varying float vSide;
@@ -299,27 +304,42 @@ export function roomMaterial() {
       }
       vec3 practical(vec3 p, vec3 n) {
         vec3 v = normalize(cameraPosition - p);
-        bool floorish = n.y > 0.9 && p.y < 0.03;
+        // v6 perf: the sheen and the track spots only on the high tier.
+        bool rich = uRich > 0.5;
+        bool floorish = rich && n.y > 0.9 && p.y < 0.03;
         vec3 sum = vec3(0.0);
         vec3 l;
         // Pendants: bare bulbs, everywhere at once, strongest on the display.
+        // (v6 perf: no table shadow; by the window they barely reach under
+        // the desk, and it cost two slab tests per pendant per pixel.)
         for (int i = 0; i < 3; i++) {
-          float a = reach(p, n, uPend[i], 9.0, l) * shadow(p, uPend[i]);
+          float a = reach(p, n, uPend[i], 9.0, l);
           sum += uPendC * a * uPendOn;
           if (floorish) sum += uPendC * uPendOn * sheen(p, n, l, v) * 0.5 / (1.0 + 2.0 * dot(uPend[i] - p, uPend[i] - p));
         }
-        // The floor lamp: a cone up and a cone down out of the drum, and a
-        // little through the fabric.
+        // The mushroom lamp: a broad pool below the dome's rim (the wall
+        // under the shade, the floor), and a softer glow through the glass.
         float f = reach(p, n, uFloorP, 1.6, l) * shadow(p, uFloorP);
-        float cones = smoothstep(0.42, 0.62, -l.y) * 1.1 + smoothstep(0.55, 0.75, l.y) + 0.14;
+        float cones = smoothstep(0.05, 0.4, l.y) * 1.15 + 0.3;
         sum += uFloorC * f * cones * uFloorOn;
         if (floorish) sum += uFloorC * uFloorOn * sheen(p, n, l, v) * 0.25 / (1.0 + dot(uFloorP - p, uFloorP - p));
-        // Track spots: tight cones grazing the back wall.
-        for (int i = 0; i < 3; i++) {
-          float a = reach(p, n, uTrackP[i], 1.2, l) * shadow(p, uTrackP[i]);
-          float c = dot(-l, uTrackD[i]);
-          sum += uTrackC * a * smoothstep(0.9, 0.965, c) * uTrackOn;
+        // Track spots: tight cones grazing the back wall (the cone test
+        // first; most pixels are outside every cone).
+        if (rich && uTrackOn > 0.0) {
+          for (int i = 0; i < 3; i++) {
+            vec3 dt = uTrackP[i] - p;
+            float c = dot(normalize(-dt), uTrackD[i]);
+            if (c < 0.9) continue;
+            float a = reach(p, n, uTrackP[i], 1.2, l);
+            sum += uTrackC * a * smoothstep(0.9, 0.965, c) * uTrackOn;
+          }
         }
+        // The LED strip: a line light on the desk's back edge; wrapped
+        // facing, so it grazes up the wall behind the monitor.
+        vec3 q = vec3(clamp(p.x, -0.78, 0.78), 0.757, -2.083);
+        vec3 dq = q - p;
+        float lf = (0.45 + 0.55 * max(dot(n, normalize(dq + vec3(0.0, 0.0, 0.0001))), 0.0)) / (1.0 + 70.0 * dot(dq, dq));
+        sum += uLed * lf * 0.9 * uLedOn;
         return sum * uLampK;
       }
       void main() {
@@ -344,6 +364,7 @@ export function roomMaterial() {
         float e = vL2.z;
         // Emissives follow their own switch: the desk lamp, or (v5) a practical.
         float on = abs(vId - 33.0) < 0.5 ? uPendOn : abs(vId - 34.0) < 0.5 ? uFloorOn : abs(vId - 35.0) < 0.5 ? uTrackOn : uLampOn;
+        if (abs(vId - 36.0) < 0.5) c = mix(c, uLed * 1.35 + 0.08, uLedOn * uLampK);
         if (e > 0.0) c = mix(c, alb, e * mix(0.35, 1.0, uFade));
         else if (e < 0.0) c = mix(c, alb * 1.6, -e * on * uLampK);
         if (abs(vId - 9.0) < 0.5) {

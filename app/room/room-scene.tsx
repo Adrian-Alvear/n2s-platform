@@ -8,7 +8,7 @@ import type { Project } from "../motion/projects";
 import { AxaDemo } from "./axa-demo";
 import { fadeIntro, INTRO_SECONDS, lampIntro } from "./intro";
 import { boardStroke, drawBoard, drawPhone, drawTablet, paintBoard, type Board } from "./room-canvas";
-import { available, type Act } from "./discover";
+import { available, screenMode, type Act } from "./discover";
 import type { AboutInfo, Features, Panel, RoomState, Tier } from "./room-entry";
 import {
   BLIND_TOP,
@@ -31,6 +31,7 @@ import {
   NIGHT_TABLE,
   FLOOR_LAMP_BULB,
   TRACK_SPOTS,
+  LED,
 } from "./room-geometry";
 import {
   applyLighting,
@@ -46,7 +47,9 @@ import {
   paletteAt,
   roomMaterial,
 } from "./room-material";
+import { ScreenBar } from "./screen-bar";
 import { NEW_TAB, ScreenBrowser, type BrowserHandle } from "./screen-browser";
+import { ScreenK15 } from "./screen-k15";
 import { ScreenSite, type ScreenPage } from "./screen-site";
 import { slotStates, type StudioStatus } from "./studio-status";
 import "./signature.css";
@@ -71,7 +74,7 @@ export type View = "wide" | "screen" | "tour" | "board";
 const FOV = 36;
 const WIDE = {
   pos: new THREE.Vector3(2.55, 1.85, 2.15),
-  target: new THREE.Vector3(-0.3, 1.05, -1.6),
+  target: new THREE.Vector3(-0.6, 1.05, -1.6),
 };
 const FLY_SECONDS = 1.15;
 /** The push-in to the monitor: slower, the view turning before the dolly. */
@@ -90,7 +93,8 @@ function screenPose(aspect: number, pos: THREE.Vector3, target: THREE.Vector3, f
   const m = full ? 1.0 : 1.18;
   const dist = Math.max((SCREEN.height * m) / 2 / t, (SCREEN.width * (full ? 1.0 : 1.08)) / 2 / (t * aspect));
   target.copy(SCREEN.center);
-  pos.copy(SCREEN.center).add(new THREE.Vector3(0, 0, dist * (full ? 1.004 : 1)));
+  pos.copy(SCREEN.center);
+  pos.z += dist * (full ? 1.004 : 1);
 }
 
 /** Face the whiteboard, close enough to draw on it. */
@@ -155,9 +159,27 @@ const HINTS: [Act, THREE.Vector3][] = [
   ["pendants", SPOTS.pendants],
   ["floorlamp", SPOTS.floorLamp],
   ["track", SPOTS.track],
+  ["led", SPOTS.led],
 ];
 const hintOn = (a: Act, f: Features) => available(a, f);
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+/** Ease a stored value toward a goal (no allocation): flags `moving`. */
+function approach<K extends string | number>(store: Record<K, number> & { moving?: boolean }, k: K, goal: number, rate: number, eps: number) {
+  const cur = store[k] ?? 0;
+  const next = Math.abs(goal - cur) < eps ? goal : cur + (goal - cur) * rate;
+  store[k] = next as never;
+  if (next !== goal) store.moving = true;
+  return next;
+}
+/** The LED strip's muted drift: warm amber → rose → violet → back. */
+const LED_STOPS = [new THREE.Color("#d9a67a"), new THREE.Color("#c28a9a"), new THREE.Color("#9686c4"), new THREE.Color("#c28a9a")];
+function ledColor(m: THREE.ShaderMaterial, cycle: number) {
+  const k = (((cycle % 1) + 1) % 1) * LED_STOPS.length;
+  const i = Math.floor(k);
+  const t = k - i;
+  const s = t * t * (3 - 2 * t);
+  (m.uniforms.uLed!.value as THREE.Color).copy(LED_STOPS[i]!).lerp(LED_STOPS[(i + 1) % LED_STOPS.length]!, s);
+}
 /** Clicking anywhere on the window works the blind: an unseen hit area. */
 const HIT = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false });
 
@@ -236,6 +258,8 @@ function Room(props: Props) {
   const root = useRef<THREE.Group>(null);
   const look = useMemo(() => ({ premium: features.premium, warm: features.warm && features.premium }), [features.premium, features.warm]);
   const warm = look.warm;
+  const mode = screenMode(features);
+  const fullScreen = mode !== "legacy";
   const slugs = useMemo(() => (features.things ? projects.map((p) => p.slug) : []), [features.things, projects]);
   const geo = useMemo(() => buildRoom(projects.length, look, slugs), [projects.length, look, slugs]);
   useEffect(() => () => disposeRoom(geo), [geo]);
@@ -304,6 +328,12 @@ function Room(props: Props) {
       cancelled = true;
     };
   }, [gl, scene, camera, invalidate]);
+
+  // v6 perf: the track spots and the floor sheen only on the high tier.
+  useEffect(() => {
+    setUniform(mats.room, "uRich", tier === "high" ? 1 : 0);
+    invalidate();
+  }, [tier, mats, invalidate]);
 
   // Detail textures (premium, high tier): loaded after the reveal.
   const detail = useRef(false);
@@ -386,13 +416,14 @@ function Room(props: Props) {
     setUniform(mats.room, "uPendOn", props.room.pendants ? 1 : 0);
     setUniform(mats.room, "uFloorOn", props.room.floorLamp ? 1 : 0);
     setUniform(mats.room, "uTrackOn", props.room.track ? 1 : 0);
+    setUniform(mats.room, "uLedOn", props.room.led ? 1 : 0);
     setColor(mats.pend, "uColor", new THREE.Color("#ffb060"));
     setColor(mats.floor, "uColor", new THREE.Color("#ffad5c"));
     setColor(mats.track, "uColor", new THREE.Color("#ffd6a0"));
     retint();
     gl.setClearColor(palette.clear);
     invalidate();
-  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, props.room.pendants, props.room.floorLamp, props.room.track, warm, hour, lampOn, ember, mats, palette, gl, invalidate, retint]);
+  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, props.room.pendants, props.room.floorLamp, props.room.track, props.room.led, warm, hour, lampOn, ember, mats, palette, gl, invalidate, retint]);
 
   // Camera: flights between poses. `from` is wherever the camera is when
   // the view changes, so a reversal mid-flight never jumps.
@@ -415,7 +446,7 @@ function Room(props: Props) {
     f.fromPos.copy(camera.position);
     f.fromTarget.copy(f.target);
     f.t = reduced ? 1 : 0; // reduced motion: an instant cut
-    f.dur = view === "screen" && (features.site || features.browser) ? PUSH_SECONDS : FLY_SECONDS;
+    f.dur = view === "screen" && fullScreen ? PUSH_SECONDS : FLY_SECONDS;
     // Leaving the wide view ends the entrance at once.
     const i = intro.current;
     if (i.t < INTRO_SECONDS) {
@@ -424,7 +455,7 @@ function Room(props: Props) {
     }
     if (view === "tour") Object.assign(tour.current, { p: 0, goal: 0, end: false });
     invalidate();
-  }, [view, reduced, camera, invalidate, features.site, features.browser, retint]);
+  }, [view, reduced, camera, invalidate, fullScreen, retint]);
 
   // Scroll tour input: wheel and touch move a goal along the path; the
   // camera eases toward it. Reduced motion: each gesture jumps one stop.
@@ -482,7 +513,7 @@ function Room(props: Props) {
   const hover = useRef(-1);
   const books = useRef<(THREE.Mesh | null)[]>([]);
   const things = useRef<(THREE.Group | null)[]>([]);
-  const pull = useRef<number[]>([]);
+  const pull = useRef<Record<number, number> & { moving?: boolean }>({});
   const { onHover } = props;
   // v5: an object on the night table is named above the display, never at
   // the pointer, where the label would cover its neighbours.
@@ -531,15 +562,11 @@ function Room(props: Props) {
     [studio, features.studio],
   );
   const figures = useRef<(THREE.Group | null)[]>([]);
-  const typing = states.includes("working") && !reduced && view !== "screen";
+  // v6 perf: the workers no longer tick the room at 10 fps; their typing
+  // bob plays in frames drawn for other reasons (a flight, a hover).
   useEffect(() => {
     invalidate();
-    if (!typing) return;
-    const id = setInterval(() => {
-      if (document.visibilityState === "visible") invalidate();
-    }, 100);
-    return () => clearInterval(id);
-  }, [typing, states, invalidate]);
+  }, [states, invalidate]);
 
   // The egg: the agents turn round and wave (once per unlock).
   const wave = useRef(-1);
@@ -598,16 +625,39 @@ function Room(props: Props) {
   const drawer = useRef<THREE.Mesh>(null);
   const chair = useRef<THREE.Group>(null);
   const platter = useRef<THREE.Mesh>(null);
-  const moves = useRef({ blind: 0.06, drawer: 0, chair: 0 });
+  const moves = useRef<{ blind: number; drawer: number; chair: number; moving?: boolean }>({ blind: 0.06, drawer: 0, chair: 0 });
   const playing = features.music && props.room.playing && !reduced;
+  // v6: the LED strip's colour drifts, slowly (a 48 s cycle through warm
+  // amber, rose, muted violet). Five redraws a second are plenty for so
+  // slow a change; none while zoomed in, on the low tier or with reduced
+  // motion (then it holds the warm tone).
+  const drift = !!geo.practical && props.room.led && !reduced && tier === "high" && view === "wide";
+  const ledT0 = useRef(0);
   useEffect(() => {
+    ledT0.current = performance.now();
+    if (!drift) ledColor(mats.room, 0);
     invalidate();
-    if (!playing) return;
+  }, [drift, mats, invalidate]);
+  // v6 perf: ONE ambient ticker for everything that moves on its own. The
+  // record turns at 15 fps while it plays (in the room views only); the
+  // LED's drift is so slow (a 90 s cycle) that a redraw a second, in idle
+  // time, is enough — and every frame drawn for any other reason picks up
+  // its current colour in the frame loop for free. Nothing ticks while the
+  // screen fills the view or the tab is hidden.
+  const ambientMs = view === "screen" ? 0 : playing ? 66 : drift ? 1000 : 0;
+  useEffect(() => {
+    if (!ambientMs) return;
+    let idle = 0;
     const id = setInterval(() => {
-      if (document.visibilityState === "visible") invalidate();
-    }, 66);
-    return () => clearInterval(id);
-  }, [playing, invalidate]);
+      if (document.visibilityState !== "visible") return;
+      if (ambientMs >= 1000 && "requestIdleCallback" in window) idle = requestIdleCallback(() => invalidate(), { timeout: 500 });
+      else invalidate();
+    }, ambientMs);
+    return () => {
+      clearInterval(id);
+      if (idle) cancelIdleCallback(idle);
+    };
+  }, [ambientMs, invalidate]);
   useEffect(() => {
     invalidate();
   }, [props.room, invalidate]);
@@ -675,7 +725,7 @@ function Room(props: Props) {
       }
     }
     if (f.view === "wide") widePose(aspect, goalPos, goalTarget);
-    else if (f.view === "screen") screenPose(aspect, goalPos, goalTarget, features.site || features.browser);
+    else if (f.view === "screen") screenPose(aspect, goalPos, goalTarget, fullScreen);
     else if (f.view === "board") boardPose(aspect, goalPos, goalTarget);
     else tourPose(t.p, aspect, goalPos, goalTarget);
 
@@ -729,19 +779,19 @@ function Room(props: Props) {
 
     // Books slide out; project objects rise a little.
     const kb = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 10);
-    const ease1 = (i: number, goal: number) => {
-      const cur = (pull.current[i] ??= 0);
-      const next = Math.abs(goal - cur) < 1e-4 ? goal : cur + (goal - cur) * kb;
-      pull.current[i] = next;
-      if (next !== goal) moving = true;
-      return next;
-    };
-    books.current.forEach((m, i) => {
-      if (m) m.position.z = ease1(i, hover.current === ID.book + i ? 0.07 : 0);
-    });
-    things.current.forEach((g, i) => {
-      if (g) g.position.y = ease1(100 + i, hover.current === ID.thing + geo.things[i]!.index ? 0.02 : 0);
-    });
+    const pl = pull.current;
+    for (let i = 0; i < books.current.length; i++) {
+      const m = books.current[i];
+      if (m) m.position.z = approach(pl, i, hover.current === ID.book + i ? 0.07 : 0, kb, 1e-4);
+    }
+    for (let i = 0; i < things.current.length; i++) {
+      const g = things.current[i];
+      if (g) g.position.y = approach(pl, 100 + i, hover.current === ID.thing + geo.things[i]!.index ? 0.02 : 0, kb, 1e-4);
+    }
+    if (pl.moving) {
+      pl.moving = false;
+      moving = true;
+    }
 
     // The phone's screen.
     const now = performance.now() / 1000;
@@ -758,13 +808,7 @@ function Room(props: Props) {
     const r = props.room;
     const km = reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 4);
     const mv = moves.current;
-    const toward = (k: "blind" | "drawer" | "chair", goal: number, rate = km) => {
-      const cur = mv[k];
-      const next = Math.abs(goal - cur) < 1e-3 ? goal : cur + (goal - cur) * rate;
-      mv[k] = next;
-      if (next !== goal) moving = true;
-      return next;
-    };
+    const toward = (k: "blind" | "drawer" | "chair", goal: number, rate = km) => approach(mv, k, goal, rate, 1e-3);
     const b = toward("blind", features.blind && r.blind ? 1 : 0.06);
     if (blind.current) blind.current.scale.y = b;
     setUniform(mats.room, "uBlind", (b - 0.06) / 0.94);
@@ -773,11 +817,17 @@ function Room(props: Props) {
     const ch = toward("chair", features.chair ? r.spin * Math.PI * 2 : 0, reduced ? 1 : 1 - Math.exp(-Math.min(dt, 0.1) * 2.2));
     if (chair.current) chair.current.rotation.y = ch;
     if (platter.current && playing) platter.current.rotation.y -= Math.min(dt, 0.1) * 3.5;
+    if (mv.moving) {
+      mv.moving = false;
+      moving = true;
+    }
+
+    if (drift) ledColor(mats.room, (performance.now() - ledT0.current) / 90000);
 
     // The halos face the camera.
     halo.current?.quaternion.copy(cam.quaternion);
     sideHalo.current?.quaternion.copy(cam.quaternion);
-    for (const h of bulbHalos.current) h?.quaternion.copy(cam.quaternion);
+    for (let k = 0; k < bulbHalos.current.length; k++) bulbHalos.current[k]?.quaternion.copy(cam.quaternion);
     termHalo.current?.quaternion.copy(cam.quaternion);
 
     // Workers: working ones type (a small bob), done ones lean back; after
@@ -786,8 +836,9 @@ function Room(props: Props) {
     const w = wave.current >= 0 ? now - wave.current : -1;
     if (w > 3.4) wave.current = -1;
     else if (w >= 0) moving = true;
-    figures.current.forEach((g, i) => {
-      if (!g) return;
+    for (let i = 0; i < figures.current.length; i++) {
+      const g = figures.current[i];
+      if (!g) continue;
       const s = states[i];
       g.scale.setScalar(s ? 1.25 : 0);
       const ph = w - i * 0.12;
@@ -797,13 +848,17 @@ function Room(props: Props) {
       g.rotation.y = env * 2.7;
       g.rotation.z = env * Math.sin(ph * 10) * 0.12;
       g.rotation.x = s === "done" && env === 0 ? -0.18 : 0;
-    });
+    }
 
     if (moving) invalidate();
   });
 
   const live = view === "screen";
-  const mountBrowser = features.browser && !props.phone && props.screenSeen;
+  // Still and the bar stay mounted once seen (their pages keep state); K15
+  // mounts only while the camera is at the screen, its miniatures only once
+  // it has arrived.
+  const mountBrowser = (mode === "still" || mode === "bar") && !props.phone && props.screenSeen;
+  const mountK15 = mode === "k15" && !props.phone && live;
   const screenH = Math.round(screenPx / (SCREEN.width / SCREEN.height));
   const legacy = page !== "home" && page !== "about" && page !== "contact" ? projects.find((p) => p.slug === page) : undefined;
   const axa = geo.things.find((t) => t.slug === "axa");
@@ -876,6 +931,14 @@ function Room(props: Props) {
           <mesh geometry={geo.practical.pendants} material={mats.room} {...handlers(ID.pendants, props.room.pendants ? "Pendants off" : "Pendants on", () => props.onAct("pendants"))} />
           <mesh geometry={geo.practical.floorLamp} material={mats.room} {...handlers(ID.floorLamp, props.room.floorLamp ? "Floor lamp off" : "Floor lamp on", () => props.onAct("floorlamp"))} />
           <mesh geometry={geo.practical.track} material={mats.room} {...handlers(ID.track, props.room.track ? "Spots off" : "Spots on", () => props.onAct("track"))} />
+          {/* The strip is a hairline: an unseen band over it takes the click. */}
+          <mesh
+            position={[(LED.x0 + LED.x1) / 2, LED.y + 0.05, LED.z + 0.01]}
+            material={HIT}
+            {...handlers(ID.led, props.room.led ? "LED strip off" : "LED strip on", () => props.onAct("led"))}
+          >
+            <planeGeometry args={[LED.x1 - LED.x0, 0.11]} />
+          </mesh>
           {/* Bloom without post: a soft additive disc on every bulb. */}
           {PENDANTS.map((p, i) => (
             <mesh key={`p${i}`} ref={(m) => void (bulbHalos.current[i] = m)} position={p} material={mats.pend} raycast={() => null}>
@@ -1008,8 +1071,9 @@ function Room(props: Props) {
         <div
           className="room-screen"
           data-compact={screenPx < 900 ? "" : undefined}
-          data-site={live && features.site && !features.browser ? "" : undefined}
-          data-browser={features.browser ? "" : undefined}
+          data-site={live && mode === "site" ? "" : undefined}
+          data-browser={mode === "still" || mode === "bar" ? "" : undefined}
+          data-k15={mode === "k15" ? "" : undefined}
           style={{ width: screenPx, height: screenH }}
           // Clicks on the screen's page stay there: bubbling on, the canvas
           // would raycast the monitor behind and zoom straight back in.
@@ -1019,7 +1083,26 @@ function Room(props: Props) {
           inert={!live}
           aria-hidden={!live}
         >
-          {mountBrowser && (
+          {mountK15 && (
+            <ScreenK15
+              ref={browser}
+              start={props.path}
+              projects={projects}
+              live={props.arrived === "screen"}
+              onEscape={props.onEscape}
+              onStandUp={props.onStandUp}
+            />
+          )}
+          {mountBrowser && mode === "bar" && (
+            <ScreenBar
+              ref={browser}
+              start={props.path === NEW_TAB ? "/" : props.path}
+              onPath={props.onPath}
+              onEscape={props.onEscape}
+              onStandUp={props.onStandUp}
+            />
+          )}
+          {mountBrowser && mode === "still" && (
             <ScreenBrowser
               ref={browser}
               start={props.path}
@@ -1034,12 +1117,12 @@ function Room(props: Props) {
             <div className="room-screen-over">
               <AxaDemo />
             </div>
-          ) : mountBrowser ? null : features.browser ? (
+          ) : mountBrowser || mountK15 ? null : mode !== "legacy" && mode !== "site" ? (
             <div className="room-screen-over rb-poster">
               <span>N2S</span>
               <small>{props.path === "/" || props.path === NEW_TAB ? "" : props.path}</small>
             </div>
-          ) : features.site ? (
+          ) : mode === "site" ? (
             <ScreenSite
               projects={projects}
               page={page}
@@ -1090,7 +1173,8 @@ export default function RoomScene(props: Props) {
   return (
     <Canvas
       frameloop="demand"
-      dpr={props.tier === "low" ? 1 : [1, 1.5]}
+      // v6: 1.5 at most on desktop, 1 on phones and the low tier.
+      dpr={props.tier === "low" || props.phone ? 1 : [1, 1.5]}
       camera={{ fov: FOV, near: 0.03, far: 30, position: WIDE.pos.toArray() }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >

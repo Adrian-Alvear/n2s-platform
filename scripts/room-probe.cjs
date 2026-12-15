@@ -23,7 +23,19 @@ const PROFILES = {
 };
 
 const INIT = () => {
-  window.__perf = { longtasks: [], frames: [], recording: false };
+  window.__perf = { longtasks: [], frames: [], recording: false, draws: 0 };
+  // Count WebGL draw calls: at rest, any count means the scene keeps redrawing.
+  for (const C of [window.WebGL2RenderingContext, window.WebGLRenderingContext]) {
+    if (!C) continue;
+    for (const k of ["drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced"]) {
+      const f = C.prototype[k];
+      if (!f) continue;
+      C.prototype[k] = function (...a) {
+        window.__perf.draws++;
+        return f.apply(this, a);
+      };
+    }
+  }
   new PerformanceObserver((l) => {
     for (const e of l.getEntries()) window.__perf.longtasks.push([e.startTime, e.duration]);
   }).observe({ type: "longtask", buffered: true });
@@ -61,9 +73,12 @@ async function flight(page, act) {
   });
   const gaps = frames.slice(1).map((t, i) => t - frames[i]);
   const tasks = await since(page, t0);
+  const sorted = [...gaps].sort((a, b) => a - b);
   return {
     longTasks: tasks.length,
     maxTask: round(Math.max(0, ...tasks)),
+    avgFrame: round(gaps.reduce((a, b) => a + b, 0) / Math.max(1, gaps.length)),
+    p95Frame: round(sorted[Math.floor(sorted.length * 0.95)] ?? 0),
     maxFrameGap: round(Math.max(0, ...gaps)),
     framesOver33: gaps.filter((g) => g > 33.4).length,
     frames: frames.length,
@@ -91,8 +106,33 @@ async function measure(browser, name) {
   const roomJS = (await jsKB(page)) - pageJS;
 
   const zoomIn = await flight(page, () => page.getByRole("button", { name: "Look at the screen" }).click());
+  // On the screen: settled, then three project switches (arrows), ~3 s.
+  await page.waitForSelector('.room-stage[data-arrived="screen"]', { timeout: 20000 });
+  await page.waitForTimeout(1500);
+  const screen = await flight(page, async () => {
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(500);
+    }
+  });
   const zoomOut = await flight(page, () => page.keyboard.press("Escape"));
   await page.waitForSelector('.room-stage[data-arrived="wide"]', { timeout: 20000 });
+
+  // At rest in the wide view (after the hints settle): draw calls in 3 s.
+  await page.mouse.move(5, prof.viewport.height - 5);
+  await page.waitForTimeout(4500);
+  const d0 = await page.evaluate(() => window.__perf.draws);
+  await page.waitForTimeout(3000);
+  const idleDraws = (await page.evaluate(() => window.__perf.draws)) - d0;
+  // Hovering: the pointer sweeps the room for ~3 s (raycasts, hover redraws).
+  const hover = await flight(page, async () => {
+    const { width: w, height: h } = prof.viewport;
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60;
+      await page.mouse.move(w * (0.1 + 0.8 * t), h * (0.35 + 0.25 * Math.sin(t * Math.PI * 3)));
+      await page.waitForTimeout(40);
+    }
+  });
 
   // Scroll tour: enter, then scroll through it with real wheel input.
   await page.getByRole("button", { name: "Scroll tour" }).click();
@@ -112,7 +152,10 @@ async function measure(browser, name) {
     roomJS_KB: roomJS,
     enter: { toRevealMs: Math.round(enterMs), longTasks: enterTasks.length, maxTask: round(Math.max(0, ...enterTasks)), tasks: enterTasks.map(round) },
     zoomIn,
+    screen,
     zoomOut,
+    idleDraws3s: idleDraws,
+    hover,
     tour,
   };
 }

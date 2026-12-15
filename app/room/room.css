@@ -637,3 +637,117 @@
   box-shadow: 0 6px 18px -6px #000c;
 }
 .room-table-label::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 14px; background: #f4efe680; }
+
+/* ---------------------------------------------------------------------------
+   Room v6: the screen is K15 (v2-polish app/motion/motion.css, the K5–K17
+   layout and the V1 letters), in units of the screen, not the viewport. */
+.room-screen[data-k15] { position: relative; padding: 0; background: var(--background); }
+.rk {
+  position: absolute; inset: 0; overflow: hidden; container-type: size;
+  background: var(--background); color: var(--foreground);
+  --pt: max(88px, 13.5cqh);
+  --px: max(24px, 2.8cqw);
+  --pw: min(62cqw, calc((100cqh - var(--pt) - 60px) * 4 / 3));
+}
+.rk-top { position: absolute; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; justify-content: space-between; height: var(--pt); padding: 0 var(--px); }
+.rk-brand { font: 12px var(--font-numeric), ui-monospace, monospace; letter-spacing: 0.2em; text-transform: uppercase; color: var(--muted); }
+.rk-pill {
+  padding: 0.5rem 1rem; border-radius: 999px; cursor: pointer;
+  font: 12px var(--font-numeric), ui-monospace, monospace; letter-spacing: 0.2em; text-transform: uppercase;
+  background: var(--background); color: var(--foreground);
+  border: 1px solid color-mix(in oklab, var(--foreground) 25%, transparent);
+  transition: color 0.15s, border-color 0.15s;
+}
+.rk-pill:hover { color: #c9a46e; border-color: color-mix(in oklab, #c9a46e 60%, transparent); }
+.rk-pill:focus-visible { outline: 2px solid #c9a46e; outline-offset: 3px; }
+.rk-pill kbd { margin-left: 0.5em; opacity: 0.55; font: inherit; }
+.rk-k5 {
+  position: absolute; left: var(--px); top: var(--pt); height: calc(var(--pw) * 0.75); width: calc(100cqw - var(--pw) - 3 * var(--px));
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.rk-num { font: 12px var(--font-numeric), ui-monospace, monospace; color: var(--muted); }
+.rk-title { display: grid; font-family: var(--font-display), Georgia, serif; font-weight: 400; font-size: min(5.6cqw, 6rem); line-height: 0.95; letter-spacing: -0.03em; }
+.rk-name { grid-area: 1 / 1; }
+.rk-word { white-space: nowrap; }
+.rk-l { display: inline-block; }
+.rk-sum { margin-top: 1rem; max-width: 24rem; font-size: 0.875rem; line-height: 1.625; color: var(--muted); }
+.rk-nav { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.rk-stage {
+  position: absolute; top: var(--pt); right: var(--px); width: var(--pw); aspect-ratio: 4 / 3; overflow: hidden;
+  border-radius: 10px; border: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+}
+.rk-frame { position: absolute; left: 0; right: 0; bottom: 0; top: var(--pt); width: 100%; height: calc(100% - var(--pt)); border: 0; background: var(--background); }
+/* Reduced motion: only the current name, no drop-out, no rise. */
+.rk-out { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .rk-out { display: inline; }
+  .rk-out .rk-l { animation: rk-drop 0.42s cubic-bezier(0.5, 0, 0.75, 0) both; animation-delay: calc(var(--i) * var(--step) * 0.5); }
+  .rk-in .rk-l { animation: rk-rise 0.5s cubic-bezier(0.2, 0.7, 0.1, 1) both; animation-delay: calc(280ms + var(--i) * var(--step)); }
+  .rk-sum { animation: rk-meta 0.6s 0.45s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+}
+@keyframes rk-drop { to { opacity: 0; transform: translateY(0.5em) rotate(-4deg); } }
+@keyframes rk-rise { from { opacity: 0; transform: translateY(0.6em) rotate(6deg); } }
+@keyframes rk-meta { from { opacity: 0; transform: translateY(16px); } }
+/* Phones (the full-screen page): stage, then the name, as on K15's phone. */
+.room-k15-full { position: absolute; inset: 0; z-index: 35; }
+.room-k15-full .rk { --pt: 64px; --pw: calc(100cqw - 48px); --px: 24px; }
+@container (max-width: 767px) {
+  .rk-stage { right: 24px; }
+  .rk-k5 { top: calc(var(--pt) + var(--pw) * 0.75 + 20px); height: auto; width: calc(100cqw - 48px); justify-content: flex-start; gap: 10px; }
+  .rk-title { font-size: 12cqw; }
+  .rk-sum { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+
+/* The v4 browser bar (a Dev-panel option since v6). */
+.rb { position: absolute; inset: 0; display: flex; flex-direction: column; background: #0e0e0c; }
+.rb-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 10px;
+  background: #1a1a18;
+  border-bottom: 1px solid #ffffff14;
+  font-family: var(--mo-grotesk), ui-sans-serif, system-ui, sans-serif;
+  color: #d8d3cb;
+}
+.rb-nav { display: flex; gap: 2px; }
+.rb-bar button { display: grid; place-items: center; height: 28px; min-width: 28px; padding: 0 6px; border-radius: 7px; color: #d8d3cbcc; cursor: pointer; }
+.rb-bar button:hover { background: #ffffff12; color: #fff; }
+.rb-bar button:focus-visible { outline: 2px solid #c9a46e; outline-offset: 1px; }
+.rb-bar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.rb-address {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: #0e0e0c;
+  border: 1px solid #ffffff12;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.rb-lock { width: 7px; height: 7px; margin-right: 8px; border-radius: 50%; background: #c9a46e; opacity: 0.8; }
+.rb-host { color: #e9e6df; }
+.rb-path { color: #a39e93; overflow: hidden; text-overflow: ellipsis; }
+.rb-loading { position: absolute; left: 0; bottom: 0; height: 2px; width: 40%; background: #c9a46e; }
+@media (prefers-reduced-motion: no-preference) {
+  .rb-loading { animation: rb-load 1s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+}
+@keyframes rb-load { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+.rb-bar .rb-stand { padding: 0 12px; font-family: var(--font-numeric), ui-monospace, monospace; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; border: 1px solid #ffffff1f; }
+.rb-stand kbd { margin-left: 8px; opacity: 0.55; font-family: inherit; }
+.rb-frame { flex: 1; width: 100%; border: 0; background: #0e0e0c; color-scheme: normal; }
+
+/* Phones: the page full screen, over the room. */
+.room-browser-full { position: absolute; inset: 0; z-index: 35; }
+.room-browser-full .rb-bar { height: 48px; gap: 6px; }
+.room-browser-full .rb-address { max-width: none; font-size: 12px; }
+.rk-stage > .mo-sg { position: absolute; inset: 0; }

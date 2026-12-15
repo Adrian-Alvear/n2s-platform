@@ -204,21 +204,29 @@ describe("/room v5", () => {
     }
   });
 
-  it("hangs the pendants and the track below the ceiling, the floor lamp in the corner", async () => {
-    const { CEILING, PENDANTS, TRACK_SPOTS, FLOOR_LAMP, NIGHT_TABLE, BACK, LEFT } = await import("@/app/room/room-geometry");
+  it("hangs the pendants and the track below the ceiling, the floor lamp left of the window", async () => {
+    const { CEILING, PENDANTS, TRACK_SPOTS, FLOOR_LAMP, NIGHT_TABLE, LEFT, WINDOW } = await import("@/app/room/room-geometry");
     for (const p of PENDANTS) {
       expect(p.y).toBeLessThan(CEILING - 0.6);
       expect(p.y).toBeGreaterThan(NIGHT_TABLE.top + 0.5);
     }
     for (const t of TRACK_SPOTS) expect(t.at.y).toBeLessThan(CEILING);
     expect(FLOOR_LAMP.x - LEFT).toBeLessThan(0.4);
-    expect(FLOOR_LAMP.z - BACK).toBeLessThan(0.4);
+    // The dome stands clear of the window's near edge (and its frame).
+    expect(FLOOR_LAMP.z - FLOOR_LAMP.r).toBeGreaterThan(WINDOW.z + WINDOW.w / 2 + 0.06);
+  });
+
+  it("keeps the chair below the monitor's bottom edge (no headrest)", async () => {
+    const { buildRoom, SCREEN } = await import("@/app/room/room-geometry");
+    const g = buildRoom(7, { premium: true, warm: true });
+    g.chair.computeBoundingBox();
+    expect(g.chair.boundingBox!.max.y).toBeLessThan(SCREEN.center.y - SCREEN.height / 2 + 0.1);
   });
 
   it("counts the new lights as finds only when they are on", async () => {
     const { available, DISCOVER } = await import("@/app/room/discover");
     const all = { blind: true, roomlight: true, chair: true, music: true, drawer: true, draw: true, board: true, egg: true, objects: true };
-    expect(DISCOVER.filter((a) => available(a, { ...all, warm: true, premium: true }))).toHaveLength(11);
+    expect(DISCOVER.filter((a) => available(a, { ...all, warm: true, premium: true }))).toHaveLength(12);
     expect(DISCOVER.filter((a) => available(a, { ...all, warm: true, premium: false }))).toHaveLength(8);
   });
 

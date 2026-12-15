@@ -7,8 +7,10 @@ import { phaseName } from "./day-phase";
 import type { Board } from "./room-canvas";
 import type { View } from "./room-scene";
 import { pageOrder, type ScreenPage } from "./screen-site";
-import { available, DISCOVER, FOUND_STORE, readFound, type Act } from "./discover";
+import { available, DISCOVER, FOUND_STORE, readFound, screenMode, type Act } from "./discover";
+import { ScreenBar } from "./screen-bar";
 import { NEW_TAB, ScreenBrowser } from "./screen-browser";
+import { ScreenK15 } from "./screen-k15";
 import { loadStudioStatus, type StudioStatus } from "./studio-status";
 import { unlockMatcher } from "./unlock";
 
@@ -40,6 +42,8 @@ export type RoomState = {
   pendants: boolean;
   floorLamp: boolean;
   track: boolean;
+  /** v6: the LED strip behind the monitor. */
+  led: boolean;
 };
 export type Tier = "low" | "high";
 export type Features = {
@@ -59,6 +63,8 @@ export type Features = {
   city: boolean;
   books: boolean;
   browser: boolean;
+  k15: boolean;
+  bar: boolean;
   blind: boolean;
   roomlight: boolean;
   chair: boolean;
@@ -82,8 +88,10 @@ const FEATURES: [keyof Features, string][] = [
   ["objects", "Clickable objects"],
   ["books", "Project books"],
   ["things", "Night table display"],
-  ["browser", "Real site on the screen"],
-  ["site", "Mini site (if no real site)"],
+  ["k15", "K15 on the screen"],
+  ["browser", "Still browser frame (if no K15)"],
+  ["bar", "Plain browser bar (if neither)"],
+  ["site", "Mini site (if none of those)"],
   ["blind", "Window blind"],
   ["roomlight", "Light switch"],
   ["chair", "Spinning chair"],
@@ -120,7 +128,10 @@ const ALL_ON: Features = {
   calm: true,
   city: true,
   books: true,
-  browser: true,
+  // v6: K15 is the screen; Still's frame and the plain bar are switches.
+  browser: false,
+  k15: true,
+  bar: false,
   blind: true,
   roomlight: true,
   chair: true,
@@ -193,6 +204,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     pendants: true,
     floorLamp: true,
     track: true,
+    led: true,
   });
   const [found, setFound] = useState<Set<Act>>(() => new Set());
   const [boardClear, setBoardClear] = useState(0);
@@ -200,7 +212,10 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   const back = useRef<HTMLButtonElement>(null);
   const look = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-  const screenPx = screenWidth(opts.w, opts.h, features.site || features.browser);
+  const mode = screenMode(features);
+  /** The screen runs its own page (K15, Still, the bar): keys, focus, Esc. */
+  const ownUi = mode === "k15" || mode === "still" || mode === "bar";
+  const screenPx = screenWidth(opts.w, opts.h, mode !== "legacy");
   /** Phones: zoom in, then the real page full screen (a frame in 3D is
    *  too small to read there). */
   const phone = opts.w < 700;
@@ -252,6 +267,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     else if (a === "pendants") setRoom((r) => ({ ...r, pendants: !r.pendants }));
     else if (a === "floorlamp") setRoom((r) => ({ ...r, floorLamp: !r.floorLamp }));
     else if (a === "track") setRoom((r) => ({ ...r, track: !r.track }));
+    else if (a === "led") setRoom((r) => ({ ...r, led: !r.led }));
   };
   const closePanel = () => {
     if (panel === "note") setRoom((r) => ({ ...r, drawer: false }));
@@ -357,7 +373,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
       }
       // On the monitor (mini site): arrows walk the site's pages, Enter opens.
       // The real site handles its own keys inside the frame.
-      if (view === "screen" && features.site && !features.browser && !panel) {
+      if (view === "screen" && mode === "site" && !panel) {
         const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
         if (step) {
           e.preventDefault();
@@ -375,20 +391,22 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
       removeEventListener("keydown", onKey);
       document.documentElement.style.overflow = "";
     };
-  }, [stage, leave, features.egg, features.site, features.browser, unlock, view, panel, order, page, projects, find]);
+  }, [stage, leave, features.egg, mode, unlock, view, panel, order, page, projects, find]);
 
   // Focus follows the view.
   useEffect(() => {
     if (stage !== "ready" || panel) return;
-    if (arrived === "screen" && features.browser) {
-      // Into the page, so the keyboard scrolls it at once.
-      document.querySelector<HTMLIFrameElement>(".room-browser-full .rb-frame, .room-screen .rb-frame")?.focus({ preventScroll: true });
+    if (arrived === "screen" && ownUi) {
+      // Into the page, so the keyboard works it at once.
+      document
+        .querySelector<HTMLElement>(".room-browser-full .rb-frame, .room-screen .rb-frame, .room-k15-full .rk-pill:last-child, .room-screen .rk-nav .rk-pill:last-child")
+        ?.focus({ preventScroll: true });
       return;
     }
-    if (arrived === "screen" && features.site) return; // the site focuses its own page (onArrive)
+    if (arrived === "screen" && mode === "site") return; // the site focuses its own page (onArrive)
     if (arrived === "screen" || arrived === "tour" || arrived === "board") back.current?.focus({ preventScroll: true });
     else look.current?.focus({ preventScroll: true });
-  }, [arrived, stage, panel, features.site, features.browser]);
+  }, [arrived, stage, panel, mode, ownUi]);
   useEffect(() => {
     if (panel) panelRef.current?.focus();
   }, [panel]);
@@ -584,7 +602,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
                   </button>
                 </div>
               </>
-            ) : view === "screen" && features.browser ? null : (
+            ) : view === "screen" && ownUi ? null : (
               <>
                 <button ref={back} type="button" className="room-btn" onClick={() => setView("wide")}>
                   {view === "tour" ? "← Exit tour" : "← Room"} <kbd>Esc</kbd>
@@ -602,7 +620,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
                     {tourEnd ? "End of the tour: click the monitor." : "Scroll to move through the room."}
                   </p>
                 )}
-                {view === "screen" && features.site && (
+                {view === "screen" && mode === "site" && (
                   <p className="room-tour-hint room-screen-hint">↑ ↓ pages · Enter opens · Esc back to the room</p>
                 )}
               </>
@@ -614,9 +632,18 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
           )}
 
           {/* Phones: once the camera is at the screen, the page full screen. */}
-          {phone && features.browser && view === "screen" && arrived === "screen" && (
+          {phone && view === "screen" && arrived === "screen" && mode === "k15" && (
+            <div className="room-k15-full" role="dialog" aria-label="N2S work">
+              <ScreenK15 live start={path} projects={projects} onEscape={leave} onStandUp={() => setView("wide")} />
+            </div>
+          )}
+          {phone && view === "screen" && arrived === "screen" && (mode === "still" || mode === "bar") && (
             <div className="room-browser-full" role="dialog" aria-label="The N2S site">
-              <ScreenBrowser start={path} projects={projects} onPath={setPath} onEscape={leave} onStandUp={() => setView("wide")} />
+              {mode === "still" ? (
+                <ScreenBrowser start={path} projects={projects} onPath={setPath} onEscape={leave} onStandUp={() => setView("wide")} />
+              ) : (
+                <ScreenBar start={path === NEW_TAB ? "/" : path} onPath={setPath} onEscape={leave} onStandUp={() => setView("wide")} />
+              )}
             </div>
           )}
 
@@ -695,7 +722,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             </div>
           )}
 
-          <details className="room-dev" hidden={view === "screen" && features.browser}>
+          <details className="room-dev" hidden={view === "screen" && ownUi}>
             <summary>Dev</summary>
             <fieldset>
               <legend className="sr-only">Features</legend>
