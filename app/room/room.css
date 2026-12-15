@@ -176,31 +176,34 @@
   color: var(--muted);
 }
 
-/* K1-style cursor label: a solid pill that inverts what is under it. */
-.room-cursor {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 40;
-  pointer-events: none;
-  mix-blend-mode: difference;
-  opacity: 0;
+/* v8: the hover label (hover-tip.tsx), the same for every item: dark
+   glass, light text, beside the item with a hairline, inside the view. */
+.room-tip-layer {
+  position: fixed; inset: 0; z-index: 40; pointer-events: none;
+  opacity: 0; transition: opacity 0.16s ease-out;
 }
-.room-cursor[data-on] { opacity: 1; }
-.room-cursor span {
-  display: block;
-  margin: 14px 0 0 14px;
-  padding: 0.5rem 0.85rem;
+.room-tip-layer[data-on] { opacity: 1; transition-duration: 0.12s; }
+.room-tip {
+  position: absolute; top: 0; left: 0;
+  display: block; max-width: min(320px, calc(100vw - 24px));
+  padding: 0.45rem 0.8rem;
   border-radius: 999px;
-  background: #fff;
-  color: #000;
+  background: rgb(18 17 16 / 0.78);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.28);
+  color: #f1ece4;
   font-family: var(--font-numeric), ui-monospace, monospace;
   font-size: 11px;
-  letter-spacing: 0.15em;
+  line-height: 1.3;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-@media not (pointer: fine) { .room-cursor { display: none; } }
+.room-tip-line { position: absolute; top: 0; left: 0; background: rgb(241 236 228 / 0.45); }
 
 /* Live-studio status and the demo note: honest labels, top left. */
 .room-studio,
@@ -357,7 +360,7 @@
   backdrop-filter: blur(6px);
 }
 .room-stage[data-calm] .room-btn:hover { color: var(--foreground); border-color: color-mix(in oklab, var(--foreground) 40%, transparent); }
-.room-stage[data-calm] .room-cursor span { padding: 0.35rem 0.65rem; font-size: 10px; }
+.room-stage[data-calm] .room-tip { padding: 0.38rem 0.7rem; font-size: 10px; }
 .room-stage[data-calm] .room-dev { opacity: 0.6; }
 .room-stage[data-calm] .room-dev[open], .room-stage[data-calm] .room-dev:hover { opacity: 1; }
 .room-info-btn { width: 2rem; padding-left: 0 !important; padding-right: 0 !important; text-transform: none !important; font-style: italic; }
@@ -617,26 +620,6 @@
   .room-hint { display: none; }
 }
 
-/* v5: the night table's label, above the display (never over its objects),
-   with a hairline down toward the table. */
-.room-table-label {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  transform: translate(-50%, 0);
-  display: block;
-  padding: 0.45rem 0.8rem;
-  border-radius: 999px;
-  background: #f4efe6;
-  color: #191714;
-  font-family: var(--font-numeric), ui-monospace, monospace;
-  font-size: 11px;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  box-shadow: 0 6px 18px -6px #000c;
-}
-.room-table-label::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 14px; background: #f4efe680; }
 
 /* ---------------------------------------------------------------------------
    Room v6: the screen is K15 (v2-polish app/motion/motion.css, the K5–K17
@@ -764,3 +747,5 @@
 }
 .rk-tools { display: flex; gap: 0.5rem; align-items: center; }
 .rk-quiet { color: var(--muted); }
+.room-dev-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
+.room-dev-pick legend { width: 100%; opacity: 0.7; margin-bottom: 0.15rem; }

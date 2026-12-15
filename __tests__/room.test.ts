@@ -288,3 +288,43 @@ describe("/room v7: the desk", () => {
     }
   });
 });
+
+describe("/room v8: hover labels and standing lamps", () => {
+  it("places the hover label inside the view and never over the item", async () => {
+    const { placeTip } = await import("@/app/room/hover-tip");
+    const W = 1440;
+    const H = 900;
+    const cases = [
+      { left: 600, top: 400, right: 700, bottom: 500 }, // middle: above
+      { left: 600, top: 5, right: 700, bottom: 120 }, // at the top: below
+      { left: 1380, top: 600, right: 1500, bottom: 700 }, // off the right edge (the drawer)
+      { left: -40, top: 300, right: 60, bottom: 360 }, // off the left edge
+      { left: 300, top: 0, right: 420, bottom: 900 }, // floor to ceiling: beside
+    ];
+    for (const r of cases) {
+      const w = 220;
+      const h = 30;
+      const p = placeTip(r, w, h, W, H);
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x + w).toBeLessThanOrEqual(W);
+      expect(p.y).toBeGreaterThanOrEqual(0);
+      expect(p.y + h).toBeLessThanOrEqual(H - 70);
+      const overlaps = p.x < r.right && p.x + w > r.left && p.y < r.bottom && p.y + h > r.top;
+      expect(overlaps).toBe(false);
+    }
+  });
+
+  it("builds all three standing lamps left of the window, clear of the walls", async () => {
+    const { buildRoom, floorLampRig, FLOOR_LAMP_KINDS, LEFT, WINDOW, CEILING } = await import("@/app/room/room-geometry");
+    for (const kind of FLOOR_LAMP_KINDS) {
+      const g = buildRoom(7, { premium: true, warm: true }, [], kind);
+      const lamp = g.practical!.floorLamp;
+      lamp.computeBoundingBox();
+      const b = lamp.boundingBox!;
+      expect(b.min.x).toBeGreaterThan(LEFT);
+      expect(b.max.y).toBeLessThanOrEqual(CEILING + 1e-3);
+      expect(b.min.z).toBeGreaterThan(WINDOW.z + WINDOW.w / 2 + 0.06);
+      expect(floorLampRig(kind).bulb.y).toBeGreaterThan(1);
+    }
+  });
+});

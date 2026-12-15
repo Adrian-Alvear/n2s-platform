@@ -11,6 +11,8 @@ import { available, DISCOVER, FOUND_STORE, readFound, screenMode, type Act } fro
 import { ScreenBar } from "./screen-bar";
 import { NEW_TAB, ScreenBrowser } from "./screen-browser";
 import { ScreenK15 } from "./screen-k15";
+import { HoverLabel, type HoverTip } from "./hover-tip";
+import { FLOOR_LAMP_KINDS, type FloorLampKind } from "./room-geometry";
 import { unlockKeySound } from "./key-sound";
 import { loadStudioStatus, type StudioStatus } from "./studio-status";
 import { unlockMatcher } from "./unlock";
@@ -192,7 +194,22 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
   const [ember, setEmber] = useState(false);
   const [liveTime, setLiveTime] = useState(true);
   const [hour, setHour] = useState(20);
-  const [label, setLabel] = useState<string | null>(null);
+  const [tip, setTip] = useState<HoverTip | null>(null);
+  // v8: which standing lamp (Dev panel); Arc by default, for Adrian to compare.
+  const [floorKind, setFloorKindState] = useState<FloorLampKind>(() => {
+    try {
+      const k = typeof window === "undefined" ? null : localStorage.getItem("room-v8-floorlamp");
+      return FLOOR_LAMP_KINDS.includes(k as FloorLampKind) ? (k as FloorLampKind) : "arc";
+    } catch {
+      return "arc";
+    }
+  });
+  const setFloorKind = (k: FloorLampKind) => {
+    setFloorKindState(k);
+    try {
+      localStorage.setItem("room-v8-floorlamp", k);
+    } catch {}
+  };
   const [tourEnd, setTourEnd] = useState(false);
   const [info, setInfo] = useState(false);
   const [studio, setStudio] = useState<StudioStatus | null>(null);
@@ -454,17 +471,6 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
     if (panel) panelRef.current?.focus();
   }, [panel]);
 
-  // K1-style cursor label (pointer: fine only): one fixed element moved by
-  // transform; no React render per move.
-  const cursor = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (stage !== "ready" || !matchMedia("(pointer: fine)").matches) return;
-    const onMove = (e: PointerEvent) => {
-      if (cursor.current) cursor.current.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
-    };
-    addEventListener("pointermove", onMove, { passive: true });
-    return () => removeEventListener("pointermove", onMove);
-  }, [stage]);
 
   const open = stage === "loading" || stage === "ready";
   const avail = DISCOVER.filter((a) => available(a, features));
@@ -548,6 +554,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             found={found}
             screenSeen={screenSeen}
             keySound={sound && keySound}
+            floorKind={floorKind}
             soundUi={soundUi}
             onExpand={() => setK15Full(visit)}
             boardClear={boardClear}
@@ -569,7 +576,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             onGo={setPage}
             onToggleLamp={() => act("lamp")}
             onPanel={setPanel}
-            onHover={setLabel}
+            onHover={setTip}
             onTourEnd={setTourEnd}
           />
           {stage === "loading" && (
@@ -578,9 +585,7 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             </p>
           )}
 
-          <div className="room-cursor" ref={cursor} data-on={label ? "" : undefined} aria-hidden="true">
-            <span>{label}</span>
-          </div>
+          <HoverLabel tip={view === "wide" ? tip : null} />
           <p className="sr-only" role="status">
             {ember && features.egg ? "Unlocked: the lamp burns ember, and the agents wave." : ""}
           </p>
@@ -785,6 +790,15 @@ export function RoomEntry({ projects, about, board }: { projects: RoomProject[];
             <label className="room-dev-row">
               <input type="checkbox" checked={lampOn} onChange={() => setLampOn((v) => !v)} /> Lamp on
             </label>
+            <fieldset className="room-dev-row room-dev-pick">
+              <legend>Standing lamp</legend>
+              {(["mushroom", "globe", "arc"] as const).map((k) => (
+                <label key={k}>
+                  <input type="radio" name="room-floorlamp" checked={floorKind === k} onChange={() => setFloorKind(k)} />{" "}
+                  {k === "mushroom" ? "Mushroom" : k === "globe" ? "Globe pole" : "Arc"}
+                </label>
+              ))}
+            </fieldset>
             <label className="room-dev-row">
               <input
                 type="checkbox"

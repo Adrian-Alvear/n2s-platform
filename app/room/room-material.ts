@@ -173,11 +173,16 @@ export type PracticalRig = {
   pendants: readonly THREE.Vector3[];
   floor: THREE.Vector3;
   track: readonly { at: THREE.Vector3; aim: THREE.Vector3 }[];
+  /** v8: the standing lamp's light: 1 mostly down (a shade), 0 all round. */
+  floorDown?: number;
+  floorColor?: THREE.Color;
 };
 export function setPracticalRig(m: THREE.ShaderMaterial, rig: PracticalRig) {
   const u = m.uniforms;
   rig.pendants.forEach((p, i) => (u.uPend!.value as THREE.Vector3[])[i]!.copy(p));
   (u.uFloorP!.value as THREE.Vector3).copy(rig.floor);
+  if (rig.floorDown !== undefined) u.uFloorDown!.value = rig.floorDown;
+  if (rig.floorColor) (u.uFloorC!.value as THREE.Color).copy(rig.floorColor);
   rig.track.forEach((t, i) => {
     (u.uTrackP!.value as THREE.Vector3[])[i]!.copy(t.at);
     (u.uTrackD!.value as THREE.Vector3[])[i]!.copy(t.aim).sub(t.at).normalize();
@@ -223,6 +228,8 @@ export function roomMaterial() {
       uFloorC: { value: PRACTICAL.floor.clone() },
       uFloorOn: { value: 1 },
       uRich: { value: 1 },
+      uFloorDown: { value: 1 },
+      uHoverK: { value: 0 },
       uTrackP: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       uTrackD: { value: [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0)] },
       uTrackC: { value: PRACTICAL.track.clone() },
@@ -256,8 +263,8 @@ export function roomMaterial() {
     `,
     fragmentShader: /* glsl */ `
       uniform vec3 uSky, uGround, uWin, uLamp, uGlow, uPane, uSide;
-      uniform float uLampOn, uHover, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean, uSideOn, uRoomL, uBlind;
-      uniform float uWarm, uAmb, uSheen, uPendOn, uFloorOn, uTrackOn, uLedOn, uRich;
+      uniform float uLampOn, uHover, uHoverK, uFade, uLampK, uCity, uDetail, uWoodMean, uPlasterMean, uSideOn, uRoomL, uBlind;
+      uniform float uWarm, uAmb, uSheen, uPendOn, uFloorOn, uTrackOn, uLedOn, uRich, uFloorDown;
       uniform vec3 uLed;
       uniform vec3 uPend[3], uTrackP[3], uTrackD[3], uFloorP, uPendC, uFloorC, uTrackC;
       varying vec3 vNor;
@@ -320,7 +327,7 @@ export function roomMaterial() {
         // The mushroom lamp: a broad pool below the dome's rim (the wall
         // under the shade, the floor), and a softer glow through the glass.
         float f = reach(p, n, uFloorP, 1.6, l) * shadow(p, uFloorP);
-        float cones = smoothstep(0.05, 0.4, l.y) * 1.15 + 0.3;
+        float cones = mix(1.0, smoothstep(0.05, 0.4, l.y) * 1.15 + 0.3, uFloorDown);
         sum += uFloorC * f * cones * uFloorOn;
         if (floorish) sum += uFloorC * uFloorOn * sheen(p, n, l, v) * 0.25 / (1.0 + dot(uFloorP - p, uFloorP - p));
         // Track spots: tight cones grazing the back wall (the cone test
@@ -366,7 +373,13 @@ export function roomMaterial() {
         float on = abs(vId - 33.0) < 0.5 ? uPendOn : abs(vId - 34.0) < 0.5 ? uFloorOn : abs(vId - 35.0) < 0.5 ? uTrackOn : uLampOn;
         if (abs(vId - 36.0) < 0.5) c = mix(c, uLed * 1.35 + 0.08, uLedOn * uLampK);
         if (e > 0.0) c = mix(c, alb, e * mix(0.35, 1.0, uFade));
-        else if (e < -1.5) {
+        else if (e < -2.5) {
+          // v8: the globe lamp's opal glass, soft white-warm, fuller at the
+          // centre of what you see.
+          vec3 vv = normalize(cameraPosition - vPos);
+          float face = max(dot(normalize(vNor), vv), 0.0);
+          c = mix(c, alb * vec3(1.42, 1.16, 0.86) * (0.62 + 0.45 * face), on * uLampK);
+        } else if (e < -1.5) {
           // v7: the desk lamp's tiered shade, warm white glowing amber from
           // within: brightest where it faces the eye, deeper at the rims.
           vec3 vv = normalize(cameraPosition - vPos);
@@ -378,7 +391,7 @@ export function roomMaterial() {
           c = uPane * mix(0.25, 1.0, uFade);
           if (uCity > 0.0) c = mix(c, c * 0.55 + city(vec2(vPos.z + 1.5, vPos.y)), uCity);
         }
-        if (uHover >= 0.0 && abs(vId - uHover) < 0.5) c = c * 1.5 + vec3(0.03, 0.025, 0.018);
+        if (uHover >= 0.0 && abs(vId - uHover) < 0.5) c = c * (1.0 + 0.32 * uHoverK) + vec3(0.022, 0.018, 0.013) * uHoverK;
         gl_FragColor = vec4(c, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

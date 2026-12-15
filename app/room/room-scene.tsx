@@ -28,8 +28,8 @@ import {
   WINDOW,
   LEFT,
   PENDANTS,
-  NIGHT_TABLE,
-  FLOOR_LAMP_BULB,
+  floorLampRig,
+  type FloorLampKind,
   TRACK_SPOTS,
   LED,
   KEYBOARD,
@@ -53,6 +53,7 @@ import { NEW_TAB, ScreenBrowser, type BrowserHandle } from "./screen-browser";
 import { ScreenK15 } from "./screen-k15";
 import { DeskKeyboard, keycapMaterial } from "./desk-keyboard";
 import { closePose, FOV } from "./close-pose";
+import type { HoverTip } from "./hover-tip";
 import { ScreenSite, type ScreenPage } from "./screen-site";
 import { slotStates, type StudioStatus } from "./studio-status";
 import "./signature.css";
@@ -166,6 +167,24 @@ const HINTS: [Act, THREE.Vector3][] = [
 ];
 const hintOn = (a: Act, f: Features) => available(a, f);
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+/** v8: hover timers — leaving waits a moment (hysteresis); a tap's label
+ *  hides on its own. Plain state outside React. */
+class HoverGate {
+  private off = 0;
+  private tip = 0;
+  later(fn: () => void, ms: number) {
+    clearTimeout(this.off);
+    this.off = window.setTimeout(fn, ms);
+  }
+  tipLater(fn: () => void, ms: number) {
+    clearTimeout(this.tip);
+    this.tip = window.setTimeout(fn, ms);
+  }
+  cancel() {
+    clearTimeout(this.off);
+    clearTimeout(this.tip);
+  }
+}
 /** Ease a stored value toward a goal (no allocation): flags `moving`. */
 function approach<K extends string | number>(store: Record<K, number> & { moving?: boolean }, k: K, goal: number, rate: number, eps: number) {
   const cur = store[k] ?? 0;
@@ -239,6 +258,8 @@ type Props = {
   phone: boolean;
   found: Set<Act>;
   screenSeen: boolean;
+  /** v8: which standing lamp stands left of the window (Dev panel). */
+  floorKind?: FloorLampKind;
   /** v7: the desk keyboard plays its sound (sound on, key sound on). */
   keySound: boolean;
   /** v7: the screen's sound switch (state and toggle). */
@@ -257,7 +278,7 @@ type Props = {
   onGo: (p: ScreenPage) => void;
   onToggleLamp: () => void;
   onPanel: (p: Panel) => void;
-  onHover: (label: string | null) => void;
+  onHover: (tip: HoverTip | null) => void;
   onTourEnd: (end: boolean) => void;
 };
 
@@ -270,12 +291,14 @@ function Room(props: Props) {
   const mode = screenMode(features);
   const fullScreen = mode !== "legacy";
   const slugs = useMemo(() => (features.things ? projects.map((p) => p.slug) : []), [features.things, projects]);
-  const geo = useMemo(() => buildRoom(projects.length, look, slugs), [projects.length, look, slugs]);
+  const floorKind: FloorLampKind = props.floorKind ?? "arc";
+  const floorRig = useMemo(() => floorLampRig(floorKind), [floorKind]);
+  const geo = useMemo(() => buildRoom(projects.length, look, slugs, floorKind), [projects.length, look, slugs, floorKind]);
   useEffect(() => () => disposeRoom(geo), [geo]);
   const mats = useMemo(
     () => {
       const room = roomMaterial();
-      setPracticalRig(room, { pendants: PENDANTS, floor: FLOOR_LAMP_BULB, track: TRACK_SPOTS });
+      setPracticalRig(room, { pendants: PENDANTS, floor: floorLampRig("arc").bulb, track: TRACK_SPOTS });
       return { room, keys: keycapMaterial(), halo: haloMaterial(), cone: coneMaterial(), term: haloMaterial(), side: haloMaterial(), pend: haloMaterial(), floor: haloMaterial(), track: haloMaterial() };
     },
     [],
@@ -432,12 +455,20 @@ function Room(props: Props) {
     setUniform(mats.room, "uTrackOn", props.room.track ? 1 : 0);
     setUniform(mats.room, "uLedOn", props.room.led ? 1 : 0);
     setColor(mats.pend, "uColor", new THREE.Color("#ffb060"));
-    setColor(mats.floor, "uColor", new THREE.Color("#ffad5c"));
+    setColor(mats.floor, "uColor", new THREE.Color(floorRig.haloColor));
     setColor(mats.track, "uColor", new THREE.Color("#ffd6a0"));
+    // v8: the standing lamp's light follows its kind (place, shape, colour).
+    setPracticalRig(mats.room, {
+      pendants: PENDANTS,
+      floor: floorRig.bulb,
+      track: TRACK_SPOTS,
+      floorDown: floorRig.down,
+      floorColor: new THREE.Color(floorRig.color).multiplyScalar(floorRig.power),
+    });
     retint();
     gl.setClearColor(palette.clear);
     invalidate();
-  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, props.room.pendants, props.room.floorLamp, props.room.track, props.room.led, warm, hour, lampOn, ember, mats, palette, gl, invalidate, retint]);
+  }, [features.daynight, features.mood, features.egg, features.city, features.things, features.roomlight, props.room.light, props.room.pendants, props.room.floorLamp, props.room.track, props.room.led, warm, hour, lampOn, ember, mats, palette, gl, invalidate, retint, floorRig]);
 
   // Camera: flights between poses. `from` is wherever the camera is when
   // the view changes, so a reversal mid-flight never jumps.
@@ -529,38 +560,61 @@ function Room(props: Props) {
   const things = useRef<(THREE.Group | null)[]>([]);
   const pull = useRef<Record<number, number> & { moving?: boolean }>({});
   const { onHover } = props;
-  // v5: an object on the night table is named above the display, never at
-  // the pointer, where the label would cover its neighbours.
-  const [tableLabel, setTableLabel] = useState<{ text: string; at: [number, number, number] } | null>(null);
-  const tableSpots = useMemo(() => {
-    const m = new Map<number, [number, number, number]>();
-    for (const t of geo.things) if (t.slug !== "axa") m.set(ID.thing + t.index, [t.spot.x, NIGHT_TABLE.top + 0.4, NIGHT_TABLE.z]);
-    return m;
-  }, [geo]);
-  const setHover = useMemo(
-    () => (id: number, label: string | null) => {
+  // v8: hover. The label sits beside the item's on-screen bounds (measured
+  // once, when the hover starts), never on it; the highlight eases in and
+  // out (uHoverK, in the frame loop); leaving waits a moment (hysteresis),
+  // so the edge of an item, or one that lifts under the pointer, never
+  // flickers between hovered and not. A tap shows the label briefly.
+  const gate = useMemo(() => new HoverGate(), []);
+  useEffect(() => () => gate.cancel(), [gate]);
+  const setHover = useMemo(() => {
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    const rectOf = (obj: THREE.Object3D) => {
+      box.setFromObject(obj);
+      let left = Infinity;
+      let top = Infinity;
+      let right = -Infinity;
+      let bottom = -Infinity;
+      for (let i = 0; i < 8; i++) {
+        v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(camera);
+        const x = ((v.x + 1) / 2) * size.width;
+        const y = ((1 - v.y) / 2) * size.height;
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+      const r = gl.domElement.getBoundingClientRect();
+      return { left: left + r.left, right: right + r.left, top: top + r.top, bottom: bottom + r.top };
+    };
+    return (id: number, label: string | null, obj?: THREE.Object3D, touch = false) => {
+      gate.cancel();
       if (hover.current === id) return;
       hover.current = id;
-      setUniform(mats.room, "uHover", id);
+      if (id >= 0) setUniform(mats.room, "uHover", id);
       setCursor(gl.domElement, id >= 0 ? "pointer" : "");
-      const at = tableSpots.get(id);
-      setTableLabel(at && label ? { text: label, at } : null);
-      onHover(at ? null : label);
+      onHover(id >= 0 && label && obj ? { text: label, rect: rectOf(obj) } : null);
+      if (touch && id >= 0) gate.tipLater(() => onHover(null), 1600);
       invalidate();
-    },
-    [mats, gl, onHover, invalidate, tableSpots],
-  );
+    };
+  }, [mats, gl, onHover, invalidate, camera, size, gate]);
   const interactive = features.objects;
   const handlers = (id: number, label: string, onClick: () => void) =>
     interactive
       ? {
           onPointerOver: (e: ThreeEvent<PointerEvent>) => {
             e.stopPropagation();
-            setHover(id, label);
+            setHover(id, label, e.eventObject, e.pointerType === "touch");
           },
-          onPointerOut: () => setHover(-1, null),
+          onPointerOut: () => gate.later(() => setHover(-1, null), 140),
+          // Touch has no hover: the label shows while the finger is down.
+          onPointerDown: (e: ThreeEvent<PointerEvent>) => {
+            if (e.pointerType === "touch") setHover(id, label, e.eventObject, true);
+          },
           onClick: (e: ThreeEvent<MouseEvent>) => {
             e.stopPropagation();
+            // The label names what a click does; after it, that has changed.
             setHover(-1, null);
             onClick();
           },
@@ -630,9 +684,10 @@ function Room(props: Props) {
         return t ? at(t.spot) : null;
       }
       if (name === "monitor") return at(SCREEN.center);
+      if (name === "floorLamp") return at(floorRig.spot);
       return at(SPOTS[name as keyof typeof SPOTS]);
     };
-  }, [camera, size, geo]);
+  }, [camera, size, geo, floorRig]);
 
   // v4: the movable things. Eased in the frame loop; reduced motion cuts.
   const blind = useRef<THREE.Mesh>(null);
@@ -838,6 +893,13 @@ function Room(props: Props) {
 
     if (drift) ledColor(mats.room, (performance.now() - ledT0.current) / 90000);
 
+    // v8: the hover highlight eases in and out (no snap).
+    const hk = mats.room.uniforms.uHoverK!.value as number;
+    const hGoal = hover.current >= 0 ? 1 : 0;
+    const hNext = reduced ? hGoal : Math.abs(hGoal - hk) < 0.01 ? hGoal : hk + (hGoal - hk) * (1 - Math.exp(-Math.min(dt, 0.1) * 14));
+    setUniform(mats.room, "uHoverK", hNext);
+    if (hNext !== hGoal) moving = true;
+
     // The halos face the camera.
     halo.current?.quaternion.copy(cam.quaternion);
     sideHalo.current?.quaternion.copy(cam.quaternion);
@@ -959,8 +1021,8 @@ function Room(props: Props) {
               <planeGeometry args={[0.36, 0.36]} />
             </mesh>
           ))}
-          <mesh ref={(m) => void (bulbHalos.current[3] = m)} position={[FLOOR_LAMP_BULB.x + 0.04, FLOOR_LAMP_BULB.y + 0.02, FLOOR_LAMP_BULB.z + 0.06]} material={mats.floor} raycast={() => null}>
-            <planeGeometry args={[0.95, 0.95]} />
+          <mesh ref={(m) => void (bulbHalos.current[3] = m)} position={[floorRig.bulb.x + 0.04, floorRig.bulb.y + 0.02, floorRig.bulb.z + 0.06]} material={mats.floor} raycast={() => null}>
+            <planeGeometry args={[floorRig.halo, floorRig.halo]} />
           </mesh>
           {TRACK_SPOTS.map((t, i) => (
             <mesh
@@ -980,16 +1042,11 @@ function Room(props: Props) {
           <planeGeometry args={[0.28, 0.28]} />
         </mesh>
       )}
-      {tableLabel && view === "wide" && (
-        <Html position={tableLabel.at} zIndexRange={[6, 0]} pointerEvents="none" wrapperClass="room-dot-wrap">
-          <span className="room-table-label">{tableLabel.text}</span>
-        </Html>
-      )}
       {features.hints &&
         settled &&
         view === "wide" &&
         props.arrived === "wide" &&
-        HINTS.filter(([k]) => !props.found.has(k) && hintOn(k, features)).map(([k, at]) => (
+        HINTS.filter(([k]) => !props.found.has(k) && hintOn(k, features)).map(([k, spot]) => [k, k === "floorlamp" ? floorRig.spot : spot] as const).map(([k, at]) => (
           <Html key={k} position={at} center zIndexRange={[4, 0]} pointerEvents="none" wrapperClass="room-dot-wrap">
             <span className="room-dot" aria-hidden="true" />
           </Html>

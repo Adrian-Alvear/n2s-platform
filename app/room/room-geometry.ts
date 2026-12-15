@@ -97,6 +97,26 @@ export const CEILING = 2.45;
  *  corner, clear of the shelves; `shade` is the dome's rim height. */
 export const FLOOR_LAMP = { x: -2.12, z: -0.05, shade: 1.36, r: 0.17 } as const;
 export const FLOOR_LAMP_BULB = new THREE.Vector3(FLOOR_LAMP.x, FLOOR_LAMP.shade + 0.05, FLOOR_LAMP.z);
+
+/** v8: the standing lamp left of the window comes in three kinds (a Dev
+ *  panel choice): the v6 mushroom, a "globe pole" (a floor-to-ceiling
+ *  tension pole holding an opal globe in a brass ring) and an "arc" (a
+ *  chrome arc from a heavy base, over to a glowing orange dome). */
+export type FloorLampKind = "mushroom" | "globe" | "arc";
+export const FLOOR_LAMP_KINDS: FloorLampKind[] = ["arc", "globe", "mushroom"];
+/** The globe hangs off the pole into the room, a little away from the
+ *  window: from the wide view it stands clear of the frame and in shot. */
+export const GLOBE = { x: FLOOR_LAMP.x + 0.15, y: 1.22, z: FLOOR_LAMP.z + 0.05, r: 0.15 } as const;
+export const ARC = { baseX: FLOOR_LAMP.x + 0.04, x: -1.5, y: 1.62, z: FLOOR_LAMP.z, r: 0.22 } as const;
+/** Where each kind's light sits; how much of it goes down (1) or all round (0);
+ *  its colour and strength; its glow (halo) and the spot to name it by. */
+export function floorLampRig(kind: FloorLampKind) {
+  if (kind === "globe")
+    return { bulb: new THREE.Vector3(GLOBE.x, GLOBE.y, GLOBE.z), down: 0, color: "#ffc68a", power: 1.8, halo: 0.95, haloColor: "#ffe0b8", spot: new THREE.Vector3(GLOBE.x, GLOBE.y, GLOBE.z) };
+  if (kind === "arc")
+    return { bulb: new THREE.Vector3(ARC.x, ARC.y - 0.1, ARC.z), down: 1.4, color: "#ff8a30", power: 2.4, halo: 0.85, haloColor: "#ff9440", spot: new THREE.Vector3(ARC.x, ARC.y + 0.05, ARC.z) };
+  return { bulb: FLOOR_LAMP_BULB.clone(), down: 1, color: "#ff9e45", power: 2.0, halo: 0.95, haloColor: "#ffad5c", spot: FLOOR_LAMP_BULB.clone().add(new THREE.Vector3(0, 0.05, 0)) };
+}
 /** The Edison pendants: bulb centres, by the window (v6), at three heights. */
 export const PENDANTS = [
   new THREE.Vector3(-1.9, 1.66, -1.2),
@@ -407,13 +427,13 @@ function pendantParts(): Part[] {
   return p;
 }
 
-/** The floor lamp: a round base, a slim brass pole, a tall fabric drum
- *  that glows when it is on. */
 /** The mushroom lamp (v6): a round black base, a thin dark pole, a large
  *  dome of amber opal glass — bright orange-yellow at the crown, darker and
  *  smoked toward the rim — and a small finial on top. The glass glows with
  *  the switch. */
-function floorLampParts(): Part[] {
+function floorLampParts(kind: FloorLampKind = "mushroom"): Part[] {
+  if (kind === "globe") return globeLampParts();
+  if (kind === "arc") return arcLampParts();
   const id = ID.floorLamp;
   const { x, z, shade, r } = FLOOR_LAMP;
   const dome = (t0: number, t1: number, color: string, emit: number): Part => {
@@ -430,6 +450,64 @@ function floorLampParts(): Part[] {
     dome(1.42, Math.PI / 2, "#4a2a14", -0.25),
     cyl(r * 1.002, r * 1.002, 0.012, [x, shade + 0.004, z], "#2b1a0e", { seg: 22, id }),
     cyl(0.012, 0.018, 0.035, [x, shade + r * 0.92 + 0.015, z], "#1a1a1c", { seg: 10, id }),
+  ];
+}
+
+/** v8 "globe pole": a slim floor-to-ceiling tension pole in brushed brass,
+ *  floor and ceiling cups, and at about mid-height a large opal-white glass
+ *  globe held in a thin brass ring loop off the pole. emit -3 marks the
+ *  opal glass for the shader's soft white-warm glow. */
+function globeLampParts(): Part[] {
+  const id = ID.floorLamp;
+  const brass = "#a7834d";
+  const { x, z } = FLOOR_LAMP;
+  const g = GLOBE;
+  // The ring stands in the plane of the pole and the globe.
+  const dx = g.x - x;
+  const dz = g.z - z;
+  const n = Math.hypot(dx, dz);
+  const ring = new THREE.TorusGeometry(g.r + 0.018, 0.0055, 6, 56);
+  ring.rotateY(-Math.atan2(dz, dx));
+  const k = (n - g.r - 0.018) / n;
+  const arm = (y: number) => rod(new THREE.Vector3(x, y, z), new THREE.Vector3(x + dx * k, y, z + dz * k), 0.005, brass, id);
+  const globe = new THREE.SphereGeometry(g.r, 28, 18);
+  return [
+    cyl(0.045, 0.05, 0.02, [x, 0.01, z], brass, { seg: 18, id }),
+    cyl(0.011, 0.011, CEILING - 0.04, [x, CEILING / 2, z], brass, { seg: 10, id }),
+    cyl(0.04, 0.03, 0.025, [x, CEILING - 0.0125, z], brass, { seg: 18, id }),
+    { g: place(ring, [g.x, g.y, g.z]), color: brass, id },
+    arm(g.y),
+    { g: place(globe, [g.x, g.y, g.z]), color: "#f6f1e8", emit: -3, id },
+  ];
+}
+
+/** v8 "arc": a heavy round base by the wall, a thin polished chrome arc
+ *  rising from it and curving over into the room, ending in a large glossy
+ *  orange-amber dome that glows orange (emit -2, the amber glass), a warm
+ *  disc of light under it. */
+function arcLampParts(): Part[] {
+  const id = ID.floorLamp;
+  const chrome = "#c9ccd1";
+  const a = ARC;
+  const z = a.z;
+  const curve = new THREE.CubicBezierCurve3(
+    new THREE.Vector3(a.baseX, 0.06, z),
+    new THREE.Vector3(a.baseX, 1.7, z),
+    new THREE.Vector3(a.baseX + 0.05, 2.12, z),
+    new THREE.Vector3(a.x, a.y + a.r * 0.62, z),
+  );
+  const tube = new THREE.TubeGeometry(curve, 48, 0.009, 7, false);
+  const dome = new THREE.SphereGeometry(a.r, 30, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  dome.scale(1, 0.62, 1);
+  const disc = new THREE.CircleGeometry(a.r * 0.82, 24);
+  disc.rotateX(Math.PI / 2);
+  return [
+    cyl(0.17, 0.18, 0.05, [a.baseX, 0.025, z], "#2b2b2e", { seg: 28, id }),
+    cyl(0.03, 0.03, 0.03, [a.baseX, 0.06, z], chrome, { seg: 12, id }),
+    { g: tube, color: chrome, id },
+    { g: place(dome, [a.x, a.y, z]), color: "#f7c487", emit: -2, id },
+    cyl(0.025, 0.02, 0.03, [a.x, a.y + a.r * 0.62 + 0.012, z], chrome, { seg: 10, id }),
+    { g: place(disc, [a.x, a.y - 0.002, z]), color: "#ffd9a0", emit: -1, id },
   ];
 }
 
@@ -1035,7 +1113,7 @@ function bakeParts(parts: Part[], look: Look) {
 
 /** Every mesh's geometry, built once per look. Project objects are keyed by
  *  the slugs given, in that order (their ids are BOOK + index). */
-export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = []) {
+export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = [], floorKind: FloorLampKind = "arc") {
   const C = palette(look);
   const books = bookParts(bookCount, look);
   const things = slugs.flatMap((slug, i) => {
@@ -1065,7 +1143,7 @@ export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = 
     practical: look.warm
       ? {
           pendants: bakeParts(pendantParts(), look),
-          floorLamp: bakeParts(floorLampParts(), look),
+          floorLamp: bakeParts(floorLampParts(floorKind), look),
           track: bakeParts(trackParts(), look),
         }
       : null,
