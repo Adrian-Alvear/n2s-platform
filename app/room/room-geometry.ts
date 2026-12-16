@@ -1337,8 +1337,23 @@ const P = new THREE.Vector3();
 const N = new THREE.Vector3();
 const Q = new THREE.Vector3();
 const ZERO: Channels = { sky: 0, ao: 0, lamp: 0, win: 0, glow: 0, side: 0 };
-function bakeParts(parts: Part[], look: Look) {
-  const geoms = parts.map(({ g, color, emit = 0, id = 0, tex = 0, face = false }) => {
+/** Run a build step to the end, at once (the tests, and anything small). */
+function finish<T>(gen: Generator<void, T, void>): T {
+  for (;;) {
+    const r = gen.next();
+    if (r.done) return r.value;
+  }
+}
+/** Vertices baked between pauses: a few milliseconds on a slow phone. */
+const SLICE = 1500;
+
+/** The bake as steps: it pauses every SLICE vertices, so buildRoomAsync
+ *  can spread the work over many short tasks (v10). The result is the same
+ *  as baking at once. */
+function* bakeGen(parts: Part[], look: Look): Generator<void, THREE.BufferGeometry, void> {
+  const geoms: THREE.BufferGeometry[] = [];
+  let since = 0;
+  for (const { g, color, emit = 0, id = 0, tex = 0, face = false } of parts) {
     const flat = g.index ? g.toNonIndexed() : g;
     if (flat !== g) g.dispose();
     flat.deleteAttribute("uv");
@@ -1375,6 +1390,10 @@ function bakeParts(parts: Part[], look: Look) {
       l2[k + 2] = emit;
       texs[i] = tex ? tex * 3 + axisOf(N) : 0;
       sides[i] = c.side;
+      if (++since >= SLICE) {
+        since = 0;
+        yield;
+      }
     }
     flat.setAttribute("albedo", new THREE.BufferAttribute(albedo, 3));
     flat.setAttribute("aL1", new THREE.BufferAttribute(l1, 3));
@@ -1383,8 +1402,9 @@ function bakeParts(parts: Part[], look: Look) {
     flat.setAttribute("aTex", new THREE.BufferAttribute(texs, 1));
     flat.setAttribute("aSide", new THREE.BufferAttribute(sides, 1));
     // v5: the facet normals stay, for the per-pixel practical lights.
-    return flat;
-  });
+    geoms.push(flat);
+  }
+  yield;
   const merged = mergeGeometries(geoms)!;
   geoms.forEach((g) => g.dispose());
   merged.computeBoundingSphere();
@@ -1395,47 +1415,90 @@ function bakeParts(parts: Part[], look: Look) {
 /** Every mesh's geometry, built once per look. Project objects are keyed by
  *  the slugs given, in that order (their ids are BOOK + index). */
 export function buildRoom(bookCount: number, look: Look = V2, slugs: string[] = [], floorKind: FloorLampKind = "arc", decor: Decor = NO_DECOR) {
+  return finish(buildRoomGen(bookCount, look, slugs, floorKind, decor));
+}
+
+/** v10: the same build, spread over short tasks (about 10 ms each, between
+ *  them the page stays responsive), so entering the room on a phone is no
+ *  longer one long task. Resolves with exactly what buildRoom returns; an
+ *  aborted build stops at its next pause and never resolves. */
+export function buildRoomAsync(
+  signal: AbortSignal,
+  bookCount: number,
+  look: Look,
+  slugs: string[],
+  floorKind: FloorLampKind,
+  decor: Decor,
+): Promise<RoomGeometry> {
+  const gen = buildRoomGen(bookCount, look, slugs, floorKind, decor);
+  return new Promise((resolve) => {
+    const ch = new MessageChannel();
+    const step = () => {
+      if (signal.aborted) {
+        ch.port1.close();
+        return;
+      }
+      const end = performance.now() + 10;
+      let r = gen.next();
+      while (!r.done && performance.now() < end) r = gen.next();
+      if (!r.done) {
+        ch.port2.postMessage(0);
+        return;
+      }
+      ch.port1.close();
+      if (signal.aborted) disposeRoom(r.value);
+      else resolve(r.value);
+    };
+    ch.port1.onmessage = step;
+    step();
+  });
+}
+
+function* buildRoomGen(bookCount: number, look: Look, slugs: string[], floorKind: FloorLampKind, decor: Decor) {
   const C = palette(look);
   const books = bookParts(bookCount, look);
-  const things = slugs.flatMap((slug, i) => {
+  const things = [];
+  for (const [i, slug] of slugs.entries()) {
     const make = THINGS[slug];
-    if (!make) return [];
+    if (!make) continue;
     const t = make(ID.thing + i, C);
-    return [{ slug, index: i, geometry: bakeParts(t.parts, look), spot: t.spot, screen: t.screen, glow: t.glow }];
-  });
-  return {
-    // v6 perf: the LED strip is baked into the room (one draw call less);
-    // its colour comes from the shader by id, so it needs no mesh of its own.
-    room: bakeParts([...roomParts(look, things.length ? -1.12 : -1.25, things.length > 0, decor), ...(look.warm ? ledParts() : [])], look),
-    chair: bakeAt(chairParts(look), look, CHAIR_AT),
-    blind: bakeAt(blindParts(look), look, new THREE.Vector3(0, BLIND_TOP, 0)),
-    drawer: bakeParts(drawerParts(look), look),
-    lightSwitch: bakeParts(switchParts(look), look),
-    record: bakeParts(recordParts(look), look),
-    platter: bakeAt(platterParts(look), look, RECORD_AT),
-    whiteboard: bakeParts(whiteboardParts(look), look),
-    monitor: bakeParts(monitorParts(look), look),
-    lamp: bakeParts(lampParts(), look),
-    poster: bakeParts(posterParts(look), look),
-    notepad: bakeParts(notepadParts(look), look),
-    books: books.map((b) => ({ geometry: bakeParts([b.part], look), spine: b.spine })),
-    things,
-    figure: bakeFigure(look),
-    practical: look.warm
-      ? {
-          pendants: bakeParts(pendantParts(), look),
-          floorLamp: bakeParts(floorLampParts(floorKind), look),
-          track: bakeParts(trackParts(), look),
-        }
-      : null,
-  };
+    things.push({ slug, index: i, geometry: yield* bakeGen(t.parts, look), spot: t.spot, screen: t.screen, glow: t.glow });
+  }
+  yield;
+  // v6 perf: the LED strip is baked into the room (one draw call less);
+  // its colour comes from the shader by id, so it needs no mesh of its own.
+  const roomPartList = [...roomParts(look, things.length ? -1.12 : -1.25, things.length > 0, decor), ...(look.warm ? ledParts() : [])];
+  yield;
+  const room = yield* bakeGen(roomPartList, look);
+  const chair = yield* bakeAt(chairParts(look), look, CHAIR_AT);
+  const blind = yield* bakeAt(blindParts(look), look, new THREE.Vector3(0, BLIND_TOP, 0));
+  const drawer = yield* bakeGen(drawerParts(look), look);
+  const lightSwitch = yield* bakeGen(switchParts(look), look);
+  const record = yield* bakeGen(recordParts(look), look);
+  const platter = yield* bakeAt(platterParts(look), look, RECORD_AT);
+  const whiteboard = yield* bakeGen(whiteboardParts(look), look);
+  const monitor = yield* bakeGen(monitorParts(look), look);
+  const lamp = yield* bakeGen(lampParts(), look);
+  const poster = yield* bakeGen(posterParts(look), look);
+  const notepad = yield* bakeGen(notepadParts(look), look);
+  const bookGeo = [];
+  for (const b of books) bookGeo.push({ geometry: yield* bakeGen([b.part], look), spine: b.spine });
+  const figure = yield* bakeFigure(look);
+  const practical = look.warm
+    ? {
+        pendants: yield* bakeGen(pendantParts(), look),
+        floorLamp: yield* bakeGen(floorLampParts(floorKind), look),
+        track: yield* bakeGen(trackParts(), look),
+      }
+    : null;
+  return { room, chair, blind, drawer, lightSwitch, record, platter, whiteboard, monitor, lamp, poster, notepad, books: bookGeo, things, figure, practical };
 }
 export type RoomGeometry = ReturnType<typeof buildRoom>;
 
 /** Baked in place (so it is lit where it stands), then moved so `origin`
  *  is the mesh's origin: for things that turn, slide or roll. */
-function bakeAt(parts: Part[], look: Look, origin: THREE.Vector3) {
-  const g = bakeParts(parts, look);
+function* bakeAt(parts: Part[], look: Look, origin: THREE.Vector3) {
+  const g = yield* bakeGen(parts, look);
   g.translate(-origin.x, -origin.y, -origin.z);
   g.computeBoundingSphere();
   g.computeBoundingBox();
@@ -1444,11 +1507,11 @@ function bakeAt(parts: Part[], look: Look, origin: THREE.Vector3) {
 
 /** Baked where the middle slot stands (so it is lit like the shelf), then
  *  moved back to the origin for the scene to place per slot. */
-function bakeFigure(look: Look) {
+function* bakeFigure(look: Look) {
   const at = figureSlot(Math.floor(FIGURE_SLOTS / 2));
   const parts = figureParts(look);
   parts.forEach((p) => p.g.translate(at.x, at.y, at.z));
-  const g = bakeParts(parts, look);
+  const g = yield* bakeGen(parts, look);
   g.translate(-at.x, -at.y, -at.z);
   g.computeBoundingSphere();
   return g;

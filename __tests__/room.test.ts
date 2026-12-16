@@ -420,3 +420,38 @@ describe("/room v9: light tones, slats, plants, planks", () => {
     }
   });
 });
+
+describe("/room v10: the room is built in slices", () => {
+  const look = { premium: true, warm: true };
+  const decor = { slats: true, plants: true, planks: true };
+  const slugs = ["axa", "still", "keycaps"];
+
+  it("builds exactly what the one-shot build does", async () => {
+    const { buildRoom, buildRoomAsync } = await import("@/app/room/room-geometry");
+    const once = buildRoom(7, look, slugs, "arc", decor);
+    const sliced = await buildRoomAsync(new AbortController().signal, 7, look, slugs, "arc", decor);
+    const pairs = [
+      [once.room, sliced.room],
+      [once.chair, sliced.chair],
+      [once.figure, sliced.figure],
+      [once.practical!.floorLamp, sliced.practical!.floorLamp],
+      ...once.books.map((b, i) => [b.geometry, sliced.books[i]!.geometry]),
+      ...once.things.map((t, i) => [t.geometry, sliced.things[i]!.geometry]),
+    ] as const;
+    for (const [a, b] of pairs) {
+      for (const k of ["position", "normal", "albedo", "aL1", "aL2", "aId", "aTex", "aSide"]) {
+        expect(Array.from(b.attributes[k]!.array as Float32Array)).toEqual(Array.from(a.attributes[k]!.array as Float32Array));
+      }
+    }
+    expect(sliced.things.map((t) => t.slug)).toEqual(once.things.map((t) => t.slug));
+  });
+
+  it("stops an aborted build and never resolves it", async () => {
+    const { buildRoomAsync } = await import("@/app/room/room-geometry");
+    const ctl = new AbortController();
+    const p = buildRoomAsync(ctl.signal, 7, look, slugs, "arc", decor);
+    ctl.abort();
+    const r = await Promise.race([p.then(() => "resolved"), new Promise((ok) => setTimeout(() => ok("stopped"), 1500))]);
+    expect(r).toBe("stopped");
+  });
+});

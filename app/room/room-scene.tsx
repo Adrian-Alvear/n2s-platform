@@ -12,7 +12,8 @@ import { available, screenMode, type Act } from "./discover";
 import type { AboutInfo, Features, Panel, RoomState, Tier } from "./room-entry";
 import {
   BLIND_TOP,
-  buildRoom,
+  buildRoomAsync,
+  type RoomGeometry,
   CHAIR_AT,
   RECORD_AT,
   SIDE_LIGHT,
@@ -293,21 +294,45 @@ type Props = {
   onTourEnd: (end: boolean) => void;
 };
 
-function Room(props: Props) {
-  const { view, reduced, projects, screenPx, page, features, hour, lampOn, studio, ember, tier } = props;
+/** What the room's geometry is built from (the look, the project objects,
+ *  the standing lamp, the v9 furnishings), kept stable between renders. */
+function useBuildArgs(props: Props) {
+  const { features, projects } = props;
+  const look = useMemo(() => ({ premium: features.premium, warm: features.warm && features.premium }), [features.premium, features.warm]);
+  const slugs = useMemo(() => (features.things ? projects.map((p) => p.slug) : []), [features.things, projects]);
+  const floorKind: FloorLampKind = props.floorKind ?? "arc";
+  const d = props.decor ?? NO_DECOR;
+  const decor = useMemo(() => ({ slats: d.slats, plants: d.plants, planks: d.planks }), [d.slats, d.plants, d.planks]);
+  return { look, slugs, floorKind, decor, books: projects.length };
+}
+
+/** v10: builds the room's geometry in short slices (buildRoomAsync), then
+ *  shows the room. Built in one go it was the longest task on entering
+ *  (about 0.7 s on a throttled phone); sliced, the page stays responsive
+ *  and nothing waits on it but the room itself. A rebuild (a Dev-panel
+ *  switch) keeps the old room on screen until the new one is ready. */
+function RoomLoader(props: Props) {
+  const { look, slugs, floorKind, decor, books } = useBuildArgs(props);
+  const [geo, setGeo] = useState<RoomGeometry | null>(null);
+  useEffect(() => {
+    const ctl = new AbortController();
+    buildRoomAsync(ctl.signal, books, look, slugs, floorKind, decor).then(setGeo);
+    return () => ctl.abort();
+  }, [books, look, slugs, floorKind, decor]);
+  return geo ? <Room {...props} geo={geo} /> : null;
+}
+
+function Room(props: Props & { geo: RoomGeometry }) {
+  const { view, reduced, projects, screenPx, page, features, hour, lampOn, studio, ember, tier, geo } = props;
   const { gl, scene, camera, invalidate, size } = useThree();
   const root = useRef<THREE.Group>(null);
-  const look = useMemo(() => ({ premium: features.premium, warm: features.warm && features.premium }), [features.premium, features.warm]);
+  const { look, floorKind, decor } = useBuildArgs(props);
   const warm = look.warm;
   const mode = screenMode(features);
   const fullScreen = mode !== "legacy";
-  const slugs = useMemo(() => (features.things ? projects.map((p) => p.slug) : []), [features.things, projects]);
-  const floorKind: FloorLampKind = props.floorKind ?? "arc";
   const floorRig = useMemo(() => floorLampRig(floorKind), [floorKind]);
-  const d = props.decor ?? NO_DECOR;
-  const decor = useMemo(() => ({ slats: d.slats, plants: d.plants, planks: d.planks }), [d.slats, d.plants, d.planks]);
-  const geo = useMemo(() => buildRoom(projects.length, look, slugs, floorKind, decor), [projects.length, look, slugs, floorKind, decor]);
   const tones = props.tones ?? DEFAULT_LIGHTS.tones;
+  // The previous geometry goes once its replacement is on screen.
   useEffect(() => () => disposeRoom(geo), [geo]);
   const mats = useMemo(
     () => {
@@ -1283,7 +1308,7 @@ export default function RoomScene(props: Props) {
       camera={{ fov: FOV, near: 0.03, far: 30, position: WIDE.pos.toArray() }}
       gl={{ antialias: true, powerPreference: "high-performance" }}
     >
-      <Room {...props} />
+      <RoomLoader {...props} />
     </Canvas>
   );
 }
