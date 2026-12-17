@@ -7,6 +7,7 @@ const LINKS = [
   ["/ideas/machine", "1 Machine"],
   ["/ideas/sculpt", "2 Sculpt"],
   ["/ideas/theatre", "3 Theatre"],
+  ["/ideas/explain", "4 Explain"],
 ] as const;
 
 /** Small links between the three concepts. Lab only. */
@@ -22,7 +23,7 @@ export function IdeasNav() {
           key={href}
           href={href}
           aria-current={path === href ? "page" : undefined}
-          aria-pressed={path === href}
+          aria-pressed={path === href || path.startsWith(`${href}/`)}
           className="mo-switch-btn rounded-full px-2.5 py-1"
         >
           {label}
