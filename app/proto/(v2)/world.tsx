@@ -2,8 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { whenScrollIdle } from "../motion/scroll-idle";
-import { SculptureStage, type Theme } from "../motion/sculpture-section";
+import { whenScrollIdle } from "../../motion/scroll-idle";
+import { SculptureStage, type Theme } from "../../motion/sculpture-section";
 import { useLayers, useReducedMotion } from "./layers";
 
 const WorldCanvas = dynamic(() => import("./world-canvas"), { ssr: false });

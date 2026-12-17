@@ -8,14 +8,14 @@ import {
   mergeGeometries,
   mergeVertices,
 } from "three/addons/utils/BufferGeometryUtils.js";
-import { whenScrollIdle } from "../motion/scroll-idle";
+import { whenScrollIdle } from "../../motion/scroll-idle";
 import {
   particleMaterial,
   pearlMatcap,
   sampleParticles,
   studio,
-} from "../motion/sculpture-materials";
-import type { Theme } from "../motion/sculpture-section";
+} from "../../motion/sculpture-materials";
+import type { Theme } from "../../motion/sculpture-section";
 
 /**
  * Layer 1 — the travelling sculpture. ONE canvas, fixed behind the whole

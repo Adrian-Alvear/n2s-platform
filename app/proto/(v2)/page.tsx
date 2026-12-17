@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { ABOUT } from "@/lib/about";
 import { PRINCIPLES, SITE } from "@/lib/site";
-import { PROJECTS } from "../motion/projects";
-import { SentenceMenu } from "../motion/sentence-menu";
-import { SplitHeading } from "../motion/split-heading";
+import { PROJECTS } from "../../motion/projects";
+import { SentenceMenu } from "../../motion/sentence-menu";
+import { SplitHeading } from "../../motion/split-heading";
 import { HeroSculpture } from "./world";
 
 /**

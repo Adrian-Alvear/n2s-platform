@@ -1,0 +1,82 @@
+/* /proto/calm — still layouts. Builds on ../../motion/motion.css (.mo-bench:
+   Dark/Light, Inter Tight, V1 rise, K1 cursor). Nothing here loops; the
+   only transitions are hover colour, A's tick-over dot, B's expand and C's
+   headline fade. */
+
+/* The theme switch sits bottom-left, out of the header's way. */
+.pr-calm > div.mo-switch.fixed { top: auto; right: auto; bottom: 1rem; left: 1rem; }
+.calm-tab[aria-current="page"] { background: var(--foreground); color: var(--background); }
+
+/* A — Fig. 01 */
+.calm-fig {
+  border: 1px solid color-mix(in oklab, var(--foreground) 22%, transparent);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--foreground) 3%, var(--background));
+}
+.calm-fig-head { border-bottom: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent); color: var(--muted); }
+.calm-fig-row + .calm-fig-row { border-top: 1px solid color-mix(in oklab, var(--foreground) 8%, transparent); }
+.calm-tag { border: 1px solid color-mix(in oklab, var(--foreground) 30%, transparent); }
+.calm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.5;
+}
+[data-step="working"] { color: var(--mo-accent); }
+[data-step="working"] .calm-dot { background: currentColor; opacity: 0.8; }
+[data-step="checked"] .calm-dot { background: currentColor; opacity: 1; }
+[data-step="plan"] { color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-step] { transition: color 0.4s; }
+  .calm-dot { transition: opacity 0.4s, background-color 0.4s; }
+}
+.calm-row:hover > span:first-child { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+
+/* B — the shelf */
+.calm-cover {
+  border: 1px solid color-mix(in oklab, var(--foreground) 22%, transparent);
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  box-shadow: inset 10px 0 0 -9px color-mix(in oklab, var(--foreground) 25%, transparent);
+}
+.calm-key {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+.calm-key:hover { border-color: var(--foreground); }
+.calm-plus-box {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 6px;
+  border: 1px solid color-mix(in oklab, var(--foreground) 30%, transparent);
+  font-size: 1rem;
+  letter-spacing: 0;
+}
+.calm-plus-glyph { display: inline-block; line-height: 1; }
+.calm-plus[aria-expanded="true"] .calm-plus-glyph { transform: rotate(45deg); }
+.calm-plus:hover .calm-plus-box { border-color: var(--foreground); }
+/* The one moment: details rise a little and fade in. */
+@media (prefers-reduced-motion: no-preference) {
+  .calm-plus-glyph { transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.1, 1); }
+  .calm-details:not([hidden]) { animation: calm-open 0.55s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+}
+@keyframes calm-open {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+/* C — the headline, one word at a time, once */
+@media (prefers-reduced-motion: no-preference) {
+  .calm-cycle { animation: calm-fade 0.9s ease-out both; }
+}
+@keyframes calm-fade {
+  from { opacity: 0; }
+}
+
+.pr-calm :focus-visible { outline: 2px solid var(--mo-accent); outline-offset: 3px; }

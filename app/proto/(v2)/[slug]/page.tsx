@@ -3,10 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ViewTransition } from "react";
 import { WORK } from "@/lib/work-data";
-import { morphName, titleName } from "../../motion/iris-data";
-import { lookFor } from "../../motion/project-looks";
-import { PROJECTS } from "../../motion/projects";
-import { SculptureStage } from "../../motion/sculpture-section";
+import { morphName, titleName } from "../../../motion/iris-data";
+import { lookFor } from "../../../motion/project-looks";
+import { PROJECTS } from "../../../motion/projects";
+import { SculptureStage } from "../../../motion/sculpture-section";
 import { IrisShot } from "../iris-shot";
 import { Sweep } from "../sweep";
 

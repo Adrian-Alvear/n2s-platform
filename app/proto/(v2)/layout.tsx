@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MotionCursor } from "../motion/cursor";
-import { grotesk } from "../motion/fonts";
-import { LookSwitch } from "../motion/look-switch";
+import { MotionCursor } from "../../motion/cursor";
+import { grotesk } from "../../motion/fonts";
+import { LookSwitch } from "../../motion/look-switch";
 import { Curtain } from "./curtain";
 import { LayerPanel } from "./layer-panel";
 import { Magnetic } from "./magnetic";
 import { NowStrip } from "./now-strip";
-import "../motion/motion.css";
+import "../../motion/motion.css";
 import "./proto.css";
 
 /**
